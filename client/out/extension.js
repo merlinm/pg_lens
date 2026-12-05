@@ -11,25 +11,27 @@ const vscode_1 = require("vscode");
 const node_1 = require("vscode-languageclient/node");
 let client;
 function activate(context) {
-    // The server is implemented in node
+    // The server runs under an external node: it loads a native module
+    // (tree-sitter) built for that node, which VS Code's own runtime may not load.
     const serverModule = context.asAbsolutePath(path.join('server', 'out', 'server.js'));
-    // If the extension is launched in debug mode then the debug server options are used
-    // Otherwise the run options are used
+    const config = vscode_1.workspace.getConfiguration('pgLens');
+    const node = config.get('nodePath') || 'node';
     const serverOptions = {
-        run: { module: serverModule, transport: node_1.TransportKind.ipc },
-        debug: {
-            module: serverModule,
-            transport: node_1.TransportKind.ipc,
-        }
+        run: { command: node, args: [serverModule, '--stdio'], transport: node_1.TransportKind.stdio },
+        debug: { command: node, args: ['--inspect=6009', serverModule, '--stdio'], transport: node_1.TransportKind.stdio },
     };
-    // Options to control the language client
+    const manifests = config.get('manifests') ?? [];
     const clientOptions = {
-        // Register the server for plain text documents
         documentSelector: [{ scheme: 'file', language: 'sql' }],
+        // .pglens.json at the workspace root takes precedence over this
+        initializationOptions: manifests.length ? { manifests } : {},
         synchronize: {
-            // Notify the server about file changes to '.clientrc files contained in the workspace
-            fileEvents: vscode_1.workspace.createFileSystemWatcher('**/*.sql')
-        }
+            fileEvents: [
+                vscode_1.workspace.createFileSystemWatcher('**/*.sql'),
+                vscode_1.workspace.createFileSystemWatcher('**/.pglens.json'),
+                vscode_1.workspace.createFileSystemWatcher('**/*.conf'),
+            ],
+        },
     };
     // Create the language client and start the client.
     client = new node_1.LanguageClient('pgLens', 'PG Lens', serverOptions, clientOptions);

@@ -91,3 +91,7 @@ pnpm-debug.log\*
 *.ntvs\_*
 \*.njsproj
 \*.sln
+
+# local scratch SQL (may hold private code)
+server/src/parse/big.sql
+server/src/parse/small.sql
