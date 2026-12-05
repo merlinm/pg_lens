@@ -1,0 +1,89 @@
+/* What the workspace scan knows: relations, composite types and functions,
+ * each with the location it was defined at.
+ */
+
+export interface Loc {
+	uri: string;
+	start: number;
+	end: number;
+}
+
+export interface Column {
+	name: string;
+	type?: string;
+	loc?: Loc;
+	/** a column of a provider set: the schemas that provide it, and where each defines it */
+	providers?: string[];
+	locs?: Loc[];
+}
+
+export type RelationKind = 'table' | 'view' | 'type' | 'cte' | 'subquery' | 'function' | 'values';
+
+export interface Relation {
+	schema?: string;
+	name: string;
+	kind: RelationKind;
+	columns: Column[];
+	loc?: Loc;
+	/** views: the defining query, resolved lazily once every table is known */
+	query?: { uri: string; start: number; end: number; text: string };
+	/** CREATE TABLE ... PARTITION OF: columns come from the parent */
+	partitionOf?: { schema?: string; name: string };
+	/** CREATE TABLE x (LIKE y, ...): y's columns come first */
+	like?: { schema?: string; name: string }[];
+	resolved?: boolean;
+	/**
+	 * A provider set: one unqualified name that several schemas define, none
+	 * of them public (an adapter pattern; search_path picks one at run
+	 * time).  The relation is their union; each column says who provides it.
+	 */
+	providers?: Relation[];
+}
+
+export type ArgMode = 'in' | 'out' | 'inout' | 'variadic' | 'table';
+
+export interface Arg {
+	name?: string;
+	type: string;
+	mode: ArgMode;
+	hasDefault: boolean;
+	loc?: Loc;
+}
+
+export interface FunctionDef {
+	schema?: string;
+	name: string;
+	kind: 'function' | 'procedure';
+	args: Arg[];
+	returns?: string;
+	setof: boolean;
+	language?: string;
+	loc: Loc;
+	/** body offsets in the document (inside the quotes) */
+	body?: { start: number; end: number };
+}
+
+/** an ALTER TABLE ... ADD COLUMN, applied after every file is read */
+export interface ColumnAddition {
+	schema?: string;
+	table: string;
+	column: Column;
+}
+
+export interface FileIndex {
+	uri: string;
+	relations: Relation[];
+	functions: FunctionDef[];
+	additions: ColumnAddition[];
+}
+
+export function qualified(schema: string | undefined, name: string): string {
+	return schema ? `${schema}.${name}` : name;
+}
+
+/** columns a function returns as a row: OUT/INOUT/TABLE arguments */
+export function functionColumns(f: FunctionDef): Column[] {
+	return f.args
+		.filter(a => (a.mode === 'out' || a.mode === 'inout' || a.mode === 'table') && a.name)
+		.map(a => ({ name: a.name!, type: a.type, loc: a.loc }));
+}

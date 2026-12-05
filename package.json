@@ -23,35 +23,18 @@
 			{
 				"title": "PG Lens",
 				"properties": {
-					"pgLens.logging": {
-						"type": "boolean",
-						"default": "true",
-						"description": "enables console logging"
+					"pgLens.manifests": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"default": [],
+						"description": "Manifests listing each database's SQL files in deploy order, relative to the workspace root (e.g. etc/*.files.conf). A .pglens.json at the workspace root takes precedence."
 					},
-					"pgLens.pguser": {
+					"pgLens.nodePath": {
 						"type": "string",
-						"default": "postgres",
-						"description": "pg username"
-					},
-					"pgLens.pgpass": {
-						"type": "string",
-						"default": "admin",
-						"description": "pg password"
-					},
-					"pgLens.pghost": {
-						"type": "string",
-						"default": "localhost",
-						"description": "pg host"
-					},
-					"pgLens.pgport": {
-						"type": "string",
-						"default": "5432",
-						"description": "pg port"
-					},
-					"pgLens.dbname": {
-						"type": "string",
-						"default": "postgres",
-						"description": "db name"
+						"default": "node",
+						"description": "The node used to run the server; it must be the one the server's native modules were built with."
 					}
 				}
 			}
