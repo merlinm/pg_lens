@@ -16,29 +16,30 @@ import {
 let client: LanguageClient;
 
 export function activate(context: ExtensionContext) {
-	// The server is implemented in node
+	// The server runs under an external node: it loads a native module
+	// (tree-sitter) built for that node, which VS Code's own runtime may not load.
 	const serverModule = context.asAbsolutePath(
 		path.join('server', 'out', 'server.js')
 	);
-
-	// If the extension is launched in debug mode then the debug server options are used
-	// Otherwise the run options are used
+	const config = workspace.getConfiguration('pgLens');
+	const node = config.get<string>('nodePath') || 'node';
 	const serverOptions: ServerOptions = {
-		run: { module: serverModule, transport: TransportKind.ipc },
-		debug: {
-			module: serverModule,
-			transport: TransportKind.ipc,
-		}
+		run: { command: node, args: [serverModule, '--stdio'], transport: TransportKind.stdio },
+		debug: { command: node, args: ['--inspect=6009', serverModule, '--stdio'], transport: TransportKind.stdio },
 	};
 
-	// Options to control the language client
+	const manifests = config.get<string[]>('manifests') ?? [];
 	const clientOptions: LanguageClientOptions = {
-		// Register the server for plain text documents
 		documentSelector: [{ scheme: 'file', language: 'sql' }],
+		// .pglens.json at the workspace root takes precedence over this
+		initializationOptions: manifests.length ? { manifests } : {},
 		synchronize: {
-			// Notify the server about file changes to '.clientrc files contained in the workspace
-			fileEvents: workspace.createFileSystemWatcher('**/*.sql')
-		}
+			fileEvents: [
+				workspace.createFileSystemWatcher('**/*.sql'),
+				workspace.createFileSystemWatcher('**/.pglens.json'),
+				workspace.createFileSystemWatcher('**/*.conf'),
+			],
+		},
 	};
 
 	// Create the language client and start the client.

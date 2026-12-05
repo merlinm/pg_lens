@@ -1,0 +1,435 @@
+/* Tests for the offline core: no database, no editor.
+ *
+ *   npx tsc -p server && node server/out/test/core.test.js
+ *
+ * In each case '|' marks the cursor.
+ */
+
+import { Catalog } from '../core/catalog';
+import { DocumentModel } from '../core/document';
+import { Features } from '../core/features';
+
+const SCHEMA = `
+CREATE TABLE app.account (
+  account_id BIGINT PRIMARY KEY,
+  name TEXT NOT NULL,
+  created TIMESTAMPTZ DEFAULT now(),
+  CONSTRAINT account_name UNIQUE (name)
+);
+
+CREATE TABLE app.payment (
+  payment_id BIGSERIAL PRIMARY KEY,
+  account_id BIGINT REFERENCES app.account,
+  amount NUMERIC(12,2)
+);
+
+ALTER TABLE app.payment ADD COLUMN IF NOT EXISTS memo TEXT;
+
+CREATE TYPE app.totals_t AS (account_id BIGINT, total NUMERIC);
+
+CREATE VIEW app.v_balance AS
+  SELECT a.account_id, a.name, sum(p.amount) AS balance
+  FROM app.account a JOIN app.payment p ON p.account_id = a.account_id
+  GROUP BY 1, 2;
+
+CREATE OR REPLACE FUNCTION app.payments_for(
+  _account_id BIGINT,
+  payment_id OUT BIGINT,
+  amount OUT NUMERIC) RETURNS SETOF RECORD AS
+$$
+  SELECT payment_id, amount FROM app.payment WHERE account_id = _account_id;
+$$ LANGUAGE SQL;
+
+CREATE OR REPLACE FUNCTION app.charge(
+  _account_id BIGINT,
+  _amount NUMERIC,
+  _memo TEXT DEFAULT NULL) RETURNS BIGINT AS
+$$ SELECT 1::BIGINT $$ LANGUAGE SQL;
+
+CREATE OR REPLACE FUNCTION app.charge(_account_id BIGINT) RETURNS BIGINT AS
+$$ SELECT 1::BIGINT $$ LANGUAGE SQL;
+
+CREATE OR REPLACE PROCEDURE app.settle(_account_id BIGINT, _settled OUT BOOL) AS
+$$ BEGIN _settled := true; END; $$ LANGUAGE plpgsql;
+`;
+
+interface Case {
+	name: string;
+	text: string;
+	expect?: string[];       // labels that must be offered
+	reject?: string[];       // labels that must not be
+	exactly?: string[];      // the full set of labels
+}
+
+const CASES: Case[] = [
+	{
+		name: 'CTE alias: columns of the CTE',
+		text: `WITH foo AS (SELECT account_id, name AS label FROM app.account) SELECT f.| FROM foo f`,
+		exactly: ['account_id', 'label'],
+	},
+	{
+		name: 'CTE alias with a partial word typed',
+		text: `WITH foo AS (SELECT account_id, name AS label FROM app.account) SELECT f.la| FROM foo f`,
+		exactly: ['account_id', 'label'],
+	},
+	{
+		name: 'CTE with a column list',
+		text: `WITH c(x, y) AS (SELECT 1, 2) SELECT c.| FROM c`,
+		exactly: ['x', 'y'],
+	},
+	{
+		name: 'table alias',
+		text: `SELECT * FROM app.payment p WHERE p.|`,
+		exactly: ['payment_id', 'account_id', 'amount', 'memo'],
+	},
+	{
+		name: 'ALTER TABLE ADD COLUMN reaches the table',
+		text: `SELECT p.| FROM app.payment p`,
+		expect: ['memo'],
+	},
+	{
+		name: 'view columns, resolved from its query',
+		text: `SELECT b.| FROM app.v_balance b`,
+		exactly: ['account_id', 'name', 'balance'],
+	},
+	{
+		name: 'subquery alias',
+		text: `SELECT s.| FROM (SELECT account_id AS id, count(*) AS n FROM app.payment GROUP BY 1) s`,
+		exactly: ['id', 'n'],
+	},
+	{
+		name: 'correlated subquery sees the outer alias',
+		text: `SELECT (SELECT max(p.amount) FROM app.payment p WHERE p.account_id = a.|) FROM app.account a`,
+		expect: ['account_id', 'name'],
+	},
+	{
+		name: 'set-returning function with OUT parameters',
+		text: `SELECT x.| FROM app.payments_for(1) x`,
+		exactly: ['payment_id', 'amount'],
+	},
+	{
+		name: 'built-in set-returning function',
+		text: `SELECT j.| FROM jsonb_each('{}') j`,
+		exactly: ['key', 'value'],
+	},
+	{
+		name: 'unqualified: columns of everything in FROM, and aliases',
+		text: `SELECT | FROM app.account a JOIN app.payment p USING (account_id)`,
+		expect: ['name', 'amount', 'a', 'p'],
+	},
+	{
+		name: 'relation position: tables, views, schemas, CTEs',
+		text: `WITH recent AS (SELECT 1) SELECT * FROM |`,
+		expect: ['recent', 'app.account', 'app.v_balance', 'app'],
+		reject: ['app.totals_t'],
+	},
+	{
+		name: 'schema-qualified relation position',
+		text: `SELECT * FROM app.|`,
+		expect: ['account', 'payment', 'v_balance', 'payments_for'],
+		reject: ['totals_t'],
+	},
+	{
+		name: 'second item in a FROM list',
+		text: `SELECT * FROM app.account a, |`,
+		expect: ['app.payment'],
+	},
+	{
+		name: 'UPDATE target and FROM',
+		text: `UPDATE app.account a SET name = p.| FROM app.payment p WHERE p.account_id = a.account_id`,
+		expect: ['amount', 'memo'],
+	},
+	{
+		name: 'psql variables and meta commands do not get in the way',
+		text: `\\set acct 1\nSELECT a.| FROM app.account a WHERE a.account_id = :acct \\gset`,
+		expect: ['account_id', 'name'],
+	},
+	{
+		name: 'PL/pgSQL: FOR record loop over a query',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN SELECT a.account_id, a.name AS who FROM app.account a LOOP
+    RAISE NOTICE '%', r.|;
+  END LOOP;
+END;
+$$ LANGUAGE plpgsql;`,
+		exactly: ['account_id', 'who'],
+	},
+	{
+		name: 'PL/pgSQL: %ROWTYPE variable',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+DECLARE
+  acct app.account%ROWTYPE;
+BEGIN
+  IF acct.| IS NULL THEN RETURN; END IF;
+END;
+$$ LANGUAGE plpgsql;`,
+		expect: ['account_id', 'name', 'created'],
+	},
+	{
+		name: 'PL/pgSQL: composite type parameter',
+		text: `CREATE FUNCTION app.f(t app.totals_t) RETURNS VOID AS $$
+BEGIN
+  PERFORM 1 FROM app.account a WHERE a.account_id = t.|;
+END;
+$$ LANGUAGE plpgsql;`,
+		exactly: ['account_id', 'total'],
+	},
+	{
+		name: 'PL/pgSQL: variables and parameters in scope, nested block',
+		text: `CREATE FUNCTION app.f(_id BIGINT, _n OUT INT) AS $$
+DECLARE
+  _outer TEXT;
+BEGIN
+  DECLARE
+    _inner INT;
+  BEGIN
+    _n := |
+  END;
+END;
+$$ LANGUAGE plpgsql;`,
+		expect: ['_id', '_n', '_outer', '_inner'],
+	},
+	{
+		name: 'PL/pgSQL: an inner block variable is gone after its END',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+DECLARE
+  _outer TEXT;
+BEGIN
+  DECLARE
+    _inner INT;
+  BEGIN
+    NULL;
+  END;
+  _outer := |
+END;
+$$ LANGUAGE plpgsql;`,
+		expect: ['_outer'],
+		reject: ['_inner'],
+	},
+	{
+		name: 'PL/pgSQL: SELECT ... INTO, alias completion inside',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+DECLARE
+  _total NUMERIC;
+BEGIN
+  SELECT sum(p.|) INTO _total FROM app.payment p;
+END;
+$$ LANGUAGE plpgsql;`,
+		expect: ['amount'],
+	},
+	{
+		name: 'PL/pgSQL: RETURN QUERY with a CTE',
+		text: `CREATE FUNCTION app.f() RETURNS SETOF app.account AS $$
+BEGIN
+  RETURN QUERY WITH big AS (SELECT * FROM app.account) SELECT b.| FROM big b;
+END;
+$$ LANGUAGE plpgsql;`,
+		expect: ['account_id', 'name', 'created'],
+	},
+	{
+		name: 'PL/pgSQL: unfinished function, no END yet',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+DECLARE
+  r RECORD;
+BEGIN
+  FOR r IN SELECT * FROM app.payment LOOP
+    IF r.|`,
+		expect: ['payment_id', 'amount', 'memo'],
+	},
+	{
+		name: 'an unterminated statement, mid-typing, just before END',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+BEGIN
+  CREATE TEMP TABLE tmp_t AS SELECT account_id, sum(amount) AS total FROM app.payment GROUP BY 1;
+  PERFORM 1 FROM tmp_t t WHERE t.|
+END;
+$$ LANGUAGE plpgsql;`,
+		exactly: ['account_id', 'total'],
+	},
+	{
+		name: 'an unterminated statement before ELSE',
+		text: `CREATE FUNCTION app.f(x INT) RETURNS VOID AS $$
+BEGIN
+  IF x > 0 THEN
+    PERFORM 1 FROM app.account a WHERE a.|
+  ELSE
+    NULL;
+  END IF;
+END;
+$$ LANGUAGE plpgsql;`,
+		expect: ['account_id', 'name'],
+	},
+];
+
+interface DefCase {
+	name: string;
+	text: string;            // '|' on the identifier
+	target: string;          // text expected at the definition
+	file?: 'schema' | 'same';
+}
+
+const DEF_CASES: DefCase[] = [
+	{ name: 'column through an alias goes to the table column', text: `SELECT p.am|ount FROM app.payment p`, target: 'amount', file: 'schema' },
+	{ name: 'column through a CTE goes to the CTE select list', text: `WITH foo AS (SELECT name AS label FROM app.account) SELECT f.lab|el FROM foo f`, target: 'label', file: 'same' },
+	{ name: 'relation name goes to CREATE TABLE', text: `SELECT * FROM app.acc|ount`, target: 'account', file: 'schema' },
+	{ name: 'a use of an alias goes to the alias', text: `SELECT p|.amount FROM app.payment p`, target: 'p', file: 'same' },
+	{ name: 'the alias goes to the table it names, in FROM', text: `SELECT p.amount FROM app.payment p|`, target: 'app.payment', file: 'same' },
+	{ name: 'a CTE alias goes to the CTE name in FROM', text: `WITH foo AS (SELECT 1 AS x) SELECT f.x FROM foo f|`, target: 'foo', file: 'same' },
+	{ name: 'function call goes to CREATE FUNCTION', text: `SELECT * FROM app.payments_f|or(1)`, target: 'payments_for', file: 'schema' },
+	{
+		name: 'variable goes to its declaration', file: 'same', target: '_total',
+		text: `CREATE FUNCTION app.f() RETURNS VOID AS $$
+DECLARE
+  _total NUMERIC;
+BEGIN
+  _total := 1;
+  RAISE NOTICE '%', _to|tal;
+END;
+$$ LANGUAGE plpgsql;`,
+	},
+];
+
+function run(): void {
+	const catalog = new Catalog();
+	catalog.update('file:///schema.sql', SCHEMA);
+	const features = new Features(catalog);
+	let pass = 0;
+	let fail = 0;
+	const report = (ok: boolean, name: string, got: string) => {
+		if (ok) pass++; else fail++;
+		console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : '\n     got: ' + got}`);
+	};
+
+	for (const c of CASES) {
+		const offset = c.text.indexOf('|');
+		const text = c.text.slice(0, offset) + c.text.slice(offset + 1);
+		const model = new DocumentModel('file:///case.sql', text);
+		let labels: string[];
+		try {
+			labels = features.complete(model, offset).map(i => i.label);
+		} catch (e) {
+			report(false, c.name, String((e as Error).stack));
+			continue;
+		}
+		const set = new Set(labels);
+		let ok = true;
+		if (c.expect) ok = ok && c.expect.every(l => set.has(l));
+		if (c.reject) ok = ok && c.reject.every(l => !set.has(l));
+		if (c.exactly) ok = ok && labels.length === c.exactly.length && c.exactly.every(l => set.has(l));
+		report(ok, c.name, JSON.stringify(labels.slice(0, 30)));
+	}
+
+	for (const c of DEF_CASES) {
+		const offset = c.text.indexOf('|');
+		const text = c.text.slice(0, offset) + c.text.slice(offset + 1);
+		const model = new DocumentModel('file:///case.sql', text);
+		const r = features.resolve(model, offset);
+		const loc = r?.loc;
+		const src = loc?.uri === 'file:///schema.sql' ? SCHEMA : text;
+		const got = loc ? `${loc.uri} ${JSON.stringify(src.slice(loc.start, loc.end))}` : 'nothing';
+		const ok = !!loc && src.slice(loc.start, loc.end).toLowerCase() === c.target
+			&& loc.uri === (c.file === 'schema' ? 'file:///schema.sql' : 'file:///case.sql');
+		report(ok, `definition: ${c.name}`, got);
+	}
+
+	{
+		const text = `SELECT * FROM app.acount;\nSELECT * FROM app.account;\nWITH x AS (SELECT 1) SELECT * FROM x;`;
+		const d = new Features(catalog).diagnostics(new DocumentModel('file:///case.sql', text));
+		const hints = d.filter(x => x.severity === 'hint').map(x => text.slice(x.start, x.end));
+		report(hints.length === 1 && hints[0] === 'app.acount', 'diagnostics: only the misspelled relation is flagged', JSON.stringify(d));
+	}
+
+	/* syntax errors: PostgreSQL's parser, one statement at a time */
+	const syntax = (text: string) => new Features(catalog).diagnostics(new DocumentModel('file:///case.sql', text))
+		.filter(x => x.severity === 'error').map(x => `${text.slice(x.start, x.end)}: ${x.message}`);
+	const SYNTAX: { name: string; text: string; expect: string[] }[] = [
+		{
+			name: 'a typo at top level',
+			text: `SELECT * fro foo WHERE f.x = y;`,
+			expect: ['fro: syntax error at or near "fro"'],
+		},
+		{
+			name: 'the same typo inside a DO block',
+			text: `DO $$\nBEGIN\n  PERFORM 1;\n  SELECT * fro foo WHERE f.x = y;\nEND;\n$$;`,
+			expect: ['fro: syntax error at or near "fro"'],
+		},
+		{
+			name: 'one error per statement, the rest of the file still checked',
+			text: `SELECT * fro a;\nSELECT 1;\nSELECT * FROM b WHER x;\n`,
+			expect: ['fro: syntax error at or near "fro"', 'x: syntax error at or near "x"'],
+		},
+		{
+			name: 'PL/pgSQL control flow: END IFF',
+			text: `CREATE FUNCTION f() RETURNS VOID AS $$\nBEGIN\n  IF true THEN\n    NULL;\n  END IFF;\nEND;\n$$ LANGUAGE plpgsql;`,
+			expect: ['IFF: PL/pgSQL: syntax error at or near "IFF"'],
+		},
+		{
+			name: 'correct code is quiet: materialized view, psql variables, SELECT INTO, PERFORM, record fields',
+			text: `\\set acct 1
+CREATE MATERIALIZED VIEW mv AS SELECT 1 AS x WITH NO DATA;
+SELECT * FROM app.account WHERE account_id = :acct AND name = :'nm';
+CREATE FUNCTION f(s app.totals_t) RETURNS VOID AS $$
+DECLARE r RECORD; n INT;
+BEGIN
+  SELECT INTO r * FROM app.account;
+  SELECT count(*) INTO STRICT n FROM app.payment WHERE account_id = r.account_id;
+  PERFORM pg_sleep(0);
+  s.total := 1;
+  CREATE TEMP TABLE t AS SELECT 1 AS a WITH NO DATA;
+  FOR r IN SELECT * FROM app.payment LOOP
+    RAISE NOTICE '%', r.amount;
+  END LOOP;
+  RETURN QUERY SELECT 1;
+EXCEPTION WHEN others THEN NULL;
+END;
+$$ LANGUAGE plpgsql;`,
+			expect: [],
+		},
+	];
+	for (const c of SYNTAX) {
+		const got = syntax(c.text);
+		report(JSON.stringify(got) === JSON.stringify(c.expect), `syntax: ${c.name}`, JSON.stringify(got));
+	}
+
+	/* signature help: which function, which overload, which argument */
+	const SIGS: { name: string; text: string; expect?: string; param?: string; none?: boolean }[] = [
+		{ name: 'CALL, nothing typed yet', text: `CALL app.settle(|`, expect: 'app.settle(_account_id bigint, _settled OUT bool)', param: '_account_id bigint' },
+		{ name: 'second argument of a function', text: `SELECT app.charge(1, |`, expect: 'app.charge(_account_id bigint, _amount numeric, _memo text DEFAULT …) → bigint', param: '_amount numeric' },
+		{ name: 'nested call: the inner one', text: `SELECT app.charge(app.payments_for(|`, expect: 'app.payments_for(_account_id bigint) → SETOF record', param: '_account_id bigint' },
+		{ name: 'a grouping parenthesis stays in the call', text: `SELECT app.charge(1, (2 + |`, param: '_amount numeric' },
+		{ name: 'past a closed inner call', text: `SELECT app.charge(abs(1), |`, param: '_amount numeric' },
+		{ name: 'named notation picks the parameter', text: `SELECT app.charge(1, 2, _memo => |`, param: '_memo text DEFAULT …' },
+		{ name: 'in a PL/pgSQL body', text: `DO $$\nBEGIN\n  PERFORM app.charge(1, |\nEND;\n$$;`, param: '_amount numeric' },
+		{ name: 'not a call: IN list', text: `SELECT 1 WHERE 1 IN (|`, none: true },
+	];
+	for (const c of SIGS) {
+		const offset = c.text.indexOf('|');
+		const text = c.text.slice(0, offset) + c.text.slice(offset + 1);
+		const h = features.signatureHelp(new DocumentModel('file:///case.sql', text), offset);
+		const sig = h?.signatures[h.activeSignature];
+		const p = sig?.parameters[h!.activeParameter];
+		const param = sig && p ? sig.label.slice(p.label[0], p.label[1]) : undefined;
+		const ok = c.none ? !h : !!sig && (!c.expect || sig.label === c.expect) && (!c.param || param === c.param);
+		report(ok, `signature: ${c.name}`, JSON.stringify({ label: sig?.label, param, n: h?.signatures.length }));
+	}
+	{
+		const text = `SELECT app.charge(1, `;
+		const h = features.signatureHelp(new DocumentModel('file:///case.sql', text), text.length);
+		report(h?.signatures.length === 2 && h.signatures[h.activeSignature].parameters.length === 3,
+			'signature: both overloads listed; the one that fits is active', JSON.stringify(h));
+	}
+	{
+		const text = `SELECT app.charge(_amount => 2, `;
+		const labels = features.complete(new DocumentModel('file:///case.sql', text), text.length).map(i => i.label);
+		const ok = labels[0] === '_account_id =>' && labels.includes('_memo =>') && !labels.includes('_amount =>');
+		report(ok, 'completion: named arguments, minus ones already given', JSON.stringify(labels.slice(0, 5)));
+	}
+
+	console.log(`${pass} of ${pass + fail} passed`);
+	process.exit(fail ? 1 : 0);
+}
+
+run();
