@@ -1,7 +1,12 @@
-/* --------------------------------------------------------------------------------------------
- * Copyright (c) Microsoft Corporation. All rights reserved.
- * Licensed under the MIT License. See License.txt in the project root for license information.
- * ------------------------------------------------------------------------------------------ */
+/* PG Lens language server: purely syntactic, no database connection.
+ *
+ * On start it indexes the workspace into in-memory catalogs: one per
+ * manifest if .pglens.json (or initializationOptions) names manifests, else
+ * one for every .sql file (core/workspace.ts).  Open documents and
+ * watched-file events keep them current.  Completion, go to definition,
+ * hover and diagnostics are answered from those catalogs and the scope model
+ * in core/.
+ */
 import {
 	createConnection,
 	TextDocuments,
@@ -9,372 +14,343 @@ import {
 	DiagnosticSeverity,
 	ProposedFeatures,
 	InitializeParams,
-	DidChangeConfigurationNotification,
 	CompletionItem,
 	CompletionItemKind,
+	CompletionList,
 	TextDocumentSyncKind,
 	InitializeResult,
 	DocumentDiagnosticReportKind,
 	type DocumentDiagnosticReport,
-	CompletionParams,
-	DocumentDiagnosticParams,
 	SemanticTokensBuilder,
-	_Connection
+	FileChangeType,
+	DidChangeWatchedFilesNotification,
+	Location,
+	Hover,
+	MarkupKind,
+	SignatureHelp,
 } from 'vscode-languageserver/node';
+import { TextDocument } from 'vscode-languageserver-textdocument';
+import { fileURLToPath, pathToFileURL } from 'url';
+import * as fs from 'fs';
+import * as path from 'path';
 
-import * as pg from 'pg'
-
-import * as path from 'path'
-import * as fs from 'fs'
-
-import {
-	TextDocument
-} from 'vscode-languageserver-textdocument';
-
-import * as types from './parse/types'
-import * as pg_lens from './parse/main'
-
+import * as types from './parse/types';
+import { flatten } from './parse/main';
+import { _flatHighlights } from './parse/semantic/SemanticHighlights';
 import logger from './parse/util/log';
 
-// Create a connection for the server, using Node's IPC as a transport.
-// Also include all preview / proposed LSP features.
+import { DocumentModel } from './core/document';
+import { Features, ItemKind } from './core/features';
+import { Loc } from './core/model';
+import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
+
 const connection = createConnection(ProposedFeatures.all);
-
-console.log('Pre-init: PG Lens Language Server is starting, connection created');
-
-// Create a simple text document manager.
 const documents = new TextDocuments(TextDocument);
-
-let hasConfigurationCapability = false;
-let hasWorkspaceFolderCapability = false;
-let hasDiagnosticRelatedInformationCapability = false;
 
 export const legend = { tokenTypes: [...types.tokenTypes], tokenModifiers: [...types.tokenModifiers] };
 
+const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build', 'target']);
+const MAX_FILE_BYTES = 5 * 1024 * 1024;
+let workspaceRoots: string[] = [];
+/* clients without pull diagnostics (LSP 3.17) get them pushed */
+let pullDiagnostics = false;
+let refreshDiagnostics = false;
+
+/* parsed documents, by uri and version */
+const models = new Map<string, { version: number; model: DocumentModel }>();
+
+function modelFor(doc: TextDocument): DocumentModel {
+	const cached = models.get(doc.uri);
+	if (cached && cached.version === doc.version) return cached.model;
+	const model = new DocumentModel(doc.uri, doc.getText());
+	models.set(doc.uri, { version: doc.version, model });
+	return model;
+}
+
+const nodeFs: FileSystem = {
+	read(file) {
+		try {
+			if (fs.statSync(file).size > MAX_FILE_BYTES) return undefined;
+			return fs.readFileSync(file, 'utf8');
+		} catch { return undefined; }
+	},
+	exists(file) { return fs.existsSync(file); },
+	sqlFiles(root) { const out: string[] = []; scan(root, out); return out; },
+	list(dir) { try { return fs.readdirSync(dir); } catch { return []; } },
+};
+
+const workspace = new Workspace(nodeFs);
+/* manifests from the client (initializationOptions), if any */
+let clientConfig: WorkspaceConfig = {};
+let canWatch = false;
+
+/** what a document resolves against */
+function featuresOf(doc: TextDocument): Features {
+	return workspace.featuresFor(doc.uri, doc.getText()).features;
+}
+
+function scan(dir: string, out: string[]): void {
+	let entries: fs.Dirent[];
+	try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+	for (const e of entries) {
+		if (e.isDirectory()) {
+			if (!SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) scan(path.join(dir, e.name), out);
+		} else if (e.name.endsWith('.sql')) {
+			out.push(path.join(dir, e.name));
+		}
+	}
+}
+
+/**
+ * Configuration: .pglens.json at the workspace root (any editor), else the
+ * client's initializationOptions, e.g.
+ *   { "manifests": ["etc/*.files.conf"] }
+ */
+function readConfig(): WorkspaceConfig {
+	for (const root of workspaceRoots) {
+		const f = path.join(root, '.pglens.json');
+		try {
+			return JSON.parse(fs.readFileSync(f, 'utf8')) as WorkspaceConfig;
+		} catch (e) {
+			if (fs.existsSync(f)) connection.console.error(`PG Lens: can't read ${f}: ${e}`);
+		}
+	}
+	return clientConfig;
+}
+
+function indexWorkspace(): void {
+	const started = Date.now();
+	models.clear();
+	workspace.load(workspaceRoots, readConfig(), uri => documents.get(uri)?.getText());
+	/* new catalogs count generations from scratch: nothing cached against the old ones holds */
+	diagnosticCache.clear();
+	const summary = workspace.projects
+		.map(p => `${p.name} (${p.manifest ? p.files.length : p.catalog.fileCount()} files)`).join(', ');
+	/* the build time: after a rebuild, a restarted server shows a new one */
+	let built = '';
+	try { built = `, built ${fs.statSync(__filename).mtime.toISOString()}`; } catch { /* no stamp */ }
+	connection.console.log(`PG Lens: indexed ${summary} in ${Date.now() - started} ms${built}`);
+}
+
+function isConfigFile(uri: string): boolean {
+	return uri.endsWith('/.pglens.json') || workspace.isManifest(uri);
+}
+
 connection.onInitialize((params: InitializeParams) => {
-
-	console.log('Pre-init: Connection intialize started');
-
-	const capabilities = params.capabilities;
-
-	// Does the client support the `workspace/configuration` request?
-	// If not, we fall back using global settings.
-	hasConfigurationCapability = !!(
-		capabilities.workspace && !!capabilities.workspace.configuration
-	);
-	hasWorkspaceFolderCapability = !!(
-		capabilities.workspace && !!capabilities.workspace.workspaceFolders
-	);
-	hasDiagnosticRelatedInformationCapability = !!(
-		capabilities.textDocument &&
-		capabilities.textDocument.publishDiagnostics &&
-		capabilities.textDocument.publishDiagnostics.relatedInformation
-	);
-
+	pullDiagnostics = !!params.capabilities.textDocument?.diagnostic;
+	refreshDiagnostics = !!params.capabilities.workspace?.diagnostics?.refreshSupport;
+	clientConfig = (params.initializationOptions ?? {}) as WorkspaceConfig;
+	canWatch = !!params.capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration;
+	workspaceRoots = (params.workspaceFolders ?? []).map(f => fileURLToPath(f.uri));
+	if (!workspaceRoots.length && params.rootUri) workspaceRoots = [fileURLToPath(params.rootUri)];
 	const result: InitializeResult = {
 		capabilities: {
 			textDocumentSync: TextDocumentSyncKind.Incremental,
-			// Tell the client that this server supports code completion.
-			completionProvider: {
-				resolveProvider: true,
-				triggerCharacters: [' ', '(', ',']
-			},
-			diagnosticProvider: {
-				interFileDependencies: false,
-				workspaceDiagnostics: false
-			},
-			semanticTokensProvider: {
-				legend,
-				full: true,
-				// range: true
-      		},
-		}
+			completionProvider: { triggerCharacters: ['.', ' ', '(', ','] },
+			definitionProvider: true,
+			hoverProvider: true,
+			signatureHelpProvider: { triggerCharacters: ['(', ','], retriggerCharacters: [')'] },
+			...(pullDiagnostics ? { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } } : {}),
+			semanticTokensProvider: { legend, full: true },
+		},
 	};
-	if (hasWorkspaceFolderCapability) {
-		result.capabilities.workspace = {
-			workspaceFolders: {
-				supported: true
-			}
-		};
-	}
 	return result;
 });
 
-connection.onInitialized(() => {
-	console.log('Pre-init: Connection initialized');
-	if (hasConfigurationCapability) {
-		// Register for all configuration changes.
-		connection.client.register(DidChangeConfigurationNotification.type, undefined);
+function refresh(): void {
+	if (pullDiagnostics) {
+		if (refreshDiagnostics) void connection.languages.diagnostics.refresh();
+		return;
 	}
-	console.log(hasWorkspaceFolderCapability, " ###### HAS WORKSPACE")
-	if (hasWorkspaceFolderCapability) {
-		connection.workspace.onDidChangeWorkspaceFolders(_event => {
-			logger.log('Workspace folder change event received.');
-			pg_lens._clearDbTables(clientParse).then(() => {
-				logger.log('Cleared database tables after workspace folder change.');
-			})
+	for (const doc of documents.all()) schedulePush(doc);
+}
+
+const pushTimers = new Map<string, NodeJS.Timeout>();
+
+function schedulePush(doc: TextDocument): void {
+	clearTimeout(pushTimers.get(doc.uri));
+	pushTimers.set(doc.uri, setTimeout(() => {
+		pushTimers.delete(doc.uri);
+		const current = documents.get(doc.uri);
+		if (current) void connection.sendDiagnostics({ uri: current.uri, diagnostics: diagnosticsFor(current) });
+	}, 300));
+}
+
+connection.onInitialized(() => {
+	indexWorkspace();
+	refresh();
+	/* SQL files, manifests and .pglens.json changing outside the editor */
+	if (canWatch) {
+		void connection.client.register(DidChangeWatchedFilesNotification.type, {
+			watchers: [{ globPattern: '**/*.sql' }, { globPattern: '**/.pglens.json' }, { globPattern: '**/*.conf' }],
 		});
 	}
 });
 
-type PgLensSettings = { pguser: string, pgpass: string, pghost: string, pgport: string, dbname: string, logging: boolean }
-let defaultSettings: PgLensSettings = { pguser: 'postgres', pgpass: 'admin', pghost: 'localhost', pgport: '5432', dbname: 'postgres', logging: true };
-
-const documentSettings = new Map<string, Thenable<PgLensSettings>>()
-
-
-connection.onDidChangeConfiguration(change => {
-	console.log('\nInit complete, LSP ready\n\n');
-	if (hasConfigurationCapability) {
-		// Reset all cached document settings
-		documentSettings.clear();
-	} else {
-		console.log(change.settings.pgLens, "change.settings.pgLens");
-		defaultSettings = (
-			(change.settings.pgLens || defaultSettings)
-		);
+/* files changed outside the editor */
+connection.onDidChangeWatchedFiles(change => {
+	if (change.changes.some(c => isConfigFile(c.uri))) {
+		indexWorkspace();
+		refresh();
+		return;
 	}
-	connection.languages.diagnostics.refresh();
+	for (const c of change.changes) {
+		if (documents.get(c.uri) || !c.uri.endsWith('.sql')) continue;
+		const text = c.type === FileChangeType.Deleted ? undefined : nodeFs.read(fileURLToPath(c.uri));
+		if (text === undefined) workspace.remove(c.uri);
+		else workspace.update(c.uri, text);
+	}
+	refresh();
 });
 
-function getDocumentSettings(resource: string): Thenable<PgLensSettings> {
-	console.log('Pre-init: Getting document settings');
-	if (!hasConfigurationCapability) {
-		return Promise.resolve(defaultSettings);
-	}
-	const key = resource ?? '__global__'
-	let result = documentSettings.get(key)
-	if (!result) {
-		result = connection.workspace.getConfiguration({
-		scopeUri: resource,
-		section: 'pgLens'
-		}) as Thenable<PgLensSettings>
-		documentSettings.set(key, result)
-	}
-	return result
-}
+documents.onDidChangeContent(e => {
+	workspace.update(e.document.uri, e.document.getText());
+	if (!pullDiagnostics) schedulePush(e.document);
+});
 
-// Only keep settings for open documents
 documents.onDidClose(e => {
-	console.log('Document closed:', e.document.uri);
-	documentSettings.delete(e.document.uri);
+	models.delete(e.document.uri);
+	diagnosticCache.delete(e.document.uri);
+	workspace.closeScratch(e.document.uri);
+	/* fall back to what's on disk */
+	const text = nodeFs.read(fileURLToPath(e.document.uri));
+	if (text === undefined) workspace.remove(e.document.uri);
+	else workspace.update(e.document.uri, text);
 });
 
+const KIND: Record<ItemKind, CompletionItemKind> = {
+	column: CompletionItemKind.Field,
+	table: CompletionItemKind.Class,
+	view: CompletionItemKind.Interface,
+	type: CompletionItemKind.Struct,
+	cte: CompletionItemKind.Class,
+	alias: CompletionItemKind.Reference,
+	variable: CompletionItemKind.Variable,
+	function: CompletionItemKind.Function,
+	schema: CompletionItemKind.Module,
+	parameter: CompletionItemKind.Property,
+};
 
-/**
- * 
- * Gets the PostgreSQL connection data from the document settings.
- * 
- * @param scopeUri - The URI of the document to get settings for.
- * @returns A promise that resolves to an object containing PostgreSQL connection data.
+/*
+ * Every list is marked incomplete, so the editor asks again as you type
+ * rather than filtering the list it has.  What's valid changes with the
+ * typing itself: after `l` it's every name in scope, after `l.` only l's
+ * columns, and a client filtering the first list keeps qualified function
+ * names (aws_lambda.invoke) that fuzzy-match "l.".  A request costs ~10 ms.
  */
-async function getPgData(scopeUri?: string) {
-	console.log('Pre-init: Getting PostgreSQL connection and logging data');
-	const cfg = await getDocumentSettings(scopeUri || "")
-	
-	return {
-		pguser: cfg.pguser ?? defaultSettings.pguser,
-		pgpass: cfg.pgpass ?? defaultSettings.pgpass,
-		pghost: cfg.pghost ?? defaultSettings.pghost,
-		pgport: cfg.pgport ?? defaultSettings.pgport,
-		dbname: cfg.dbname ?? defaultSettings.dbname,
-		logging: cfg.logging ?? defaultSettings.logging
-	}
-}
-
-const client = async (pgData: PgLensSettings) => new pg.Client({
-	user: process.env.PG_USER || pgData.pguser,
-	password: process.env.PG_PASS || pgData.pgpass,
-	host: process.env.PG_HOST || pgData.pghost,
-	port: parseInt(process.env.PG_PORT || pgData.pgport || "5432"),
-	database: process.env.DB_NAME || pgData.dbname,
-});
-
-let clientParse: pg.Client;
-let clientCompletion: pg.Client;
-(async () => {
-  try {
-	console.log('Pre-init: Establishing connection to Postgres and initializing logger');
-	const pgData = await getPgData();
-	console.log(pgData.logging, "what? ", process.env.LOGGING);
-	logger.setLog(process.env.LOGGING === 'true' ? true : process.env.LOGGING === 'false' ? false : pgData.logging);
-	clientParse = await client(pgData);
-	await clientParse.connect();
-	clientCompletion = await client(pgData);
-	await clientCompletion.connect();
-	
-	logger.log("check check");
-
-	// Initialize the database with necessary tables
-	await pg_lens._clearDbTables(clientParse);
-
-	console.log('Pre-init: Postgres connection established and logger initialized');
-
-  } catch (err) {
-    console.error('Failed to connect to Postgres', err);
-    process.exit(1);
-  }
-})();
-
-connection.languages.semanticTokens.on(async (params) => {
-	logger.log('Semantic token request received');
-	const builder = new SemanticTokensBuilder();
-	const doc = documents.get(params.textDocument.uri)!;
-	const ast = await pg_lens.parse(clientParse, doc.getText(), false, params.textDocument.uri)
-
-	let highlights = await pg_lens._flatHighlights(ast, doc)
-	
-	for (let i = 0; i < highlights.length; i++) {
-		builder.push(highlights[i].stl, highlights[i].stc, highlights[i].len, highlights[i].typ, highlights[i].dum);
-	}
-	let b = builder.build()
-	logger.log('Semantic token request processed, returning tokens');
-	return b
-});
-
-
-connection.languages.diagnostics.on(async (params) => {
-	logger.log('Diagnostic request received');
-	const document = documents.get(params.textDocument.uri);
-	if (document !== undefined) {
-		logger.log('Document found, validating text document for diagnostics');
-		return {
-			kind: DocumentDiagnosticReportKind.Full,
-			items: await validateTextDocument(params, document)
-		} satisfies DocumentDiagnosticReport;
-	} else {
-		// We don't know the document. We can either try to read it from disk
-		// or we don't report problems for it.
-		logger.log('Document not found, returning empty diagnostics');
-		return {
-			kind: DocumentDiagnosticReportKind.Full,
-			items: []
-		} satisfies DocumentDiagnosticReport;
-	}
-});
-
-/**
- * Validates a text document and returns diagnostics.
- * 
- * @param params - The parameters for the document diagnostic request.
- * @param textDocument - The text document to validate.
- * @returns A promise that resolves to an array of diagnostics.
- */
-async function validateTextDocument(params: DocumentDiagnosticParams, textDocument: TextDocument): Promise<Diagnostic[]> {
-	logger.log('Validating text document for diagnostics');
-	const diagnostics: Diagnostic[] = [];
-	
-	const tree = await pg_lens.parse(clientParse, textDocument.getText(),false, params.textDocument.uri)
-	// console.log(tree)
-	const diagHits = await pg_lens._flatDiagnostics(tree)
-
-	for (var i = 0; i < diagHits.length; i++) { 
-		const diagnostic: Diagnostic = {
-			severity: (diagHits[i].severity as DiagnosticSeverity),
-			range: {
-				start: diagHits[i].range.start,
-				end: diagHits[i].range.end,
-			},
-			message: `Our parsing does not permit more in depth error checking`, // maybe find more in depth error reporting?
-			source: '\n\nIt is recommended to check out the docs: https://www.postgresql.org/docs/current/sql.html'
-		};
-		diagnostics.push(diagnostic)
-	}
-
-	if (diagnostics === undefined) {
-		logger.log('No diagnostics found, returning empty array');
-		return [];
-	}
-	logger.log('Diagnostics found, returning diagnostics array');
-	return diagnostics;
-}
-
-// connection.onDidChangeWatchedFiles(_change => {
-// 	// Monitored files have change in VSCode
-// 	connection.console.log('We received a file change event');
-// });
-
-
-
-/**
- * Handles completion requests and returns completion items based on the current context.
- */
-connection.onCompletion(async (params: CompletionParams): Promise<CompletionItem[]> => {
-	logger.log('Completion request received');
+connection.onCompletion((params): CompletionList => {
 	const doc = documents.get(params.textDocument.uri);
-	if (!doc) return [];
-
-	let found = false
-	let i = doc.offsetAt(params.position)
-	for (i; i > 0 && found === false; i--) {
-		if (doc.getText()[i] === ';') found = true;
-		// console.log(`${txt[i]} == ; @ ${i}`)
+	if (!doc) return { isIncomplete: true, items: [] };
+	try {
+		const items = featuresOf(doc).complete(modelFor(doc), doc.offsetAt(params.position)).map((item, k): CompletionItem => ({
+			label: item.label,
+			kind: KIND[item.kind],
+			detail: item.detail,
+			insertText: item.insertText,
+			...(item.labelDetail ? { labelDetails: { description: item.labelDetail } } : {}),
+			/* parameters, then columns and variables, then the rest, in the order found */
+			sortText: `${item.kind === 'parameter' ? 0 : item.kind === 'column' || item.kind === 'variable' ? 1 : 2}${String(k).padStart(5, '0')}`,
+		}));
+		return { isIncomplete: true, items };
+	} catch (e) {
+		logger.log(`completion: ${(e as Error).stack}`);
+		return { isIncomplete: true, items: [] };
 	}
-
-	const completions: CompletionItem[] = [];
-	let flatstmts;
-	
-	if (found) { // more than one statement, so use current
-		flatstmts = await pg_lens.parse(clientParse, doc.getText().substring(i+2,doc.offsetAt(params.position)),false,params.textDocument.uri)
-	}
-	else {
-		flatstmts = await pg_lens.parse(clientParse,doc.getText(),false,params.textDocument.uri)
-	}
-
-	const avail_completions = await pg_lens._createCompletions(flatstmts, clientCompletion)
-
-	for (let i = 0; i < avail_completions.length; i++) {
-		completions.push({
-			detail: avail_completions[i].detail,
-			insertText: avail_completions[i].insertText,
-			label: avail_completions[i].label,
-			kind: CompletionItemKind.Text
-		})
-	}
-	logger.log('Completion request processed, returning completions');
-	return completions;
-
 });
 
-// This handler resolves additional information for the item selected in
-// the completion list.
-connection.onCompletionResolve(
-	(item: CompletionItem): CompletionItem => {
-		console.log('I dont know how we arrived here, but we did');
-		if (item.data === 1) {
-			item.detail = 'Test completion on .';
-		}
-		return item;
-	}
-);
-
-/**
- * Handles text document changes and re-parses the document.
- */
-documents.onDidChangeContent(async (params) => {
-	logger.log('Document content change event received, re-parsing document');
-	if (clientParse !== undefined) {
-		try {
-			const doc = params.document.getText()
-			let f: any = await pg_lens.parse(clientParse, doc,true, params.document.uri)
-			// try {
-			// 	console.log('Writing to:', path.resolve('./test.json'));
-			// 	fs.writeFileSync(`${process.cwd()}/test.json`, JSON.stringify(f, null, 2));
-			// } catch (err) {
-			// 	console.error('Failed to write file:', err);
-			// }
-			// console.log(f)
-		} 
-		catch (e) {
-			logger.log(`Error during parse: ${e}`);
-		}
-	}
+function toLocation(loc: Loc): Location | undefined {
+	if (loc.uri.startsWith('builtin:')) return undefined;
+	const open = documents.get(loc.uri);
+	let text: string;
+	if (open) text = open.getText();
 	else {
-		logger.log("Client not ready yet, waiting for db con...")
+		try { text = fs.readFileSync(fileURLToPath(loc.uri), 'utf8'); } catch { return undefined; }
 	}
+	const d = TextDocument.create(loc.uri, 'sql', 0, text);
+	return Location.create(loc.uri, { start: d.positionAt(loc.start), end: d.positionAt(loc.end) });
+}
+
+connection.onDefinition(params => {
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return null;
+	const r = featuresOf(doc).resolve(modelFor(doc), doc.offsetAt(params.position));
+	/* a provider set: every provider, for the editor to offer */
+	if (r?.locs?.length) return r.locs.map(toLocation).filter((l): l is Location => !!l);
+	return r?.loc ? toLocation(r.loc) ?? null : null;
+});
+
+connection.onSignatureHelp((params): SignatureHelp | null => {
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return null;
+	try {
+		return featuresOf(doc).signatureHelp(modelFor(doc), doc.offsetAt(params.position)) ?? null;
+	} catch (e) {
+		logger.log(`signature help: ${(e as Error).stack}`);
+		return null;
+	}
+});
+
+connection.onHover((params): Hover | null => {
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return null;
+	const { features, project } = workspace.featuresFor(doc.uri, doc.getText());
+	const r = features.resolve(modelFor(doc), doc.offsetAt(params.position));
+	return r ? { contents: { kind: MarkupKind.Markdown, value: `${r.info}\n\n*${project}*` } } : null;
+});
+
+const SEVERITY = {
+	error: DiagnosticSeverity.Error,
+	warning: DiagnosticSeverity.Warning,
+	information: DiagnosticSeverity.Information,
+	hint: DiagnosticSeverity.Hint,
+};
+
+/*
+ * Diagnostics, per document version and catalog generation.  Clients ask
+ * again for every open document after each change anywhere (they depend on
+ * other files), and most of those answers haven't changed.
+ */
+const diagnosticCache = new Map<string, { version: number; generation: number; items: Diagnostic[] }>();
+
+function diagnosticsFor(doc: TextDocument): Diagnostic[] {
+	const features = featuresOf(doc);
+	const generation = features.catalog.generation;
+	const hit = diagnosticCache.get(doc.uri);
+	if (hit && hit.version === doc.version && hit.generation === generation) return hit.items;
+	const items = computeDiagnostics(doc, features);
+	diagnosticCache.set(doc.uri, { version: doc.version, generation, items });
+	return items;
+}
+
+function computeDiagnostics(doc: TextDocument, features: Features): Diagnostic[] {
+	const items: Diagnostic[] = [];
+	try {
+		for (const d of features.diagnostics(modelFor(doc))) {
+			items.push({
+				severity: SEVERITY[d.severity],
+				range: { start: doc.positionAt(d.start), end: doc.positionAt(d.end) },
+				message: d.message,
+				source: 'pg_lens',
+			});
+		}
+	} catch (e) {
+		logger.log(`diagnostics: ${(e as Error).stack}`);
+	}
+	return items;
+}
+
+connection.languages.diagnostics.on(params => {
+	const doc = documents.get(params.textDocument.uri);
+	return { kind: DocumentDiagnosticReportKind.Full, items: doc ? diagnosticsFor(doc) : [] } satisfies DocumentDiagnosticReport;
+});
+
+connection.languages.semanticTokens.on(async params => {
+	const builder = new SemanticTokensBuilder();
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return builder.build();
+	for (const h of await _flatHighlights(flatten(doc.getText()), doc)) builder.push(h.stl, h.stc, h.len, h.typ, h.dum);
+	return builder.build();
 });
 
 documents.listen(connection);
-
-// Listen on the connection
 connection.listen();

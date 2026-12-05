@@ -1,90 +1,141 @@
-# PG_Lens
+# PG Lens
 
-## THESE ARE NOT DOCS! You can check those out [here 😊](https://maximjov.github.io/#/)
+**A PostgreSQL language server that reads your SQL, not your database.**
 
+![PG Lens completing the columns of a temp table created earlier in the same function](docs/demo.gif)
 
+PG Lens builds its picture of your schema by reading the `.sql` files in
+your workspace: tables, views, types, functions, and the tables your
+functions create as they run. It answers completion, go to definition,
+hover, signature help and diagnostics from that, as you type, with no
+database connection.
 
-This branch is built around the vscode lsp extension source; do not expect it to function outside of vscode.
+## Why
 
-Uses Treesitter and pgsql grammar forked from @DerekStride. You can find and contribute to that [here](https://github.com/maximjov/tree-sitter-sql).
+- **No connection, nothing to secure.** There are no credentials to
+  configure and no server to keep running. It works on a laptop, on a plane,
+  and on code for databases you can't or shouldn't reach, production among
+  them.
+- **It knows what doesn't exist yet.** A temp table created two lines up, a
+  CTE, a column added by the migration you're writing: none of these are in
+  any database while you're editing. They're in the code, so PG Lens sees
+  them.
+- **It works on half-written code.** A tolerant parser (tree-sitter) keeps
+  completion going in unfinished statements. Syntax errors come from
+  PostgreSQL's own parser, one statement at a time, so one mistake doesn't
+  hide the rest of the file.
+- **PL/pgSQL is a first-class citizen.** Parameters, `DECLARE` variables,
+  record fields from `FOR` loops and `SELECT INTO`, `PERFORM`, `RETURN
+  QUERY`, and functions inside `DO` blocks.
+- **One catalog per database.** A project with several databases can list
+  each one's files in a manifest, in deploy order. Each file then sees only
+  what its own database defines, not everything in the repository.
+- **It understands the adapter pattern.** When several schemas define the
+  same name and `search_path` picks one at run time (`acme.v_invoice`,
+  `globex.v_invoice`, ...), completion offers every column, each tagged with
+  the schemas that provide it. A column no schema provides is flagged as a
+  typo.
 
-## Demo
+## What it does
 
-![Demo Gif](https://github.com/mmoncure/pg_lens/blob/lsp-in/docs/demo.gif?raw=true)
+- **Completion:** columns through aliases, CTEs, subqueries, views (resolved
+  from their queries), function results and composite types; variables and
+  record fields; schema-qualified names; named arguments (`name => `).
+- **Signature help** for function and procedure calls, with overloads.
+- **Go to definition and hover.** A column goes to where it's defined; an
+  alias goes to what it names, and from there to its `CREATE`.
+- **Diagnostics:**
+  - syntax errors, from PostgreSQL's parser;
+  - relations not defined anywhere in the workspace, as hints;
+  - columns no provider of a multi-schema name has, as warnings.
+
+See [docs/DESIGN.md](docs/DESIGN.md) for how it works and what's not done
+yet.
 
 ## Install
 
-### Database Setup
+PG Lens runs on [Node.js](https://nodejs.org/) (developed on Node 24).
+Build it from source:
 
-You will need a postgres database with two tables set up, these are needed regardless of whether manual setup or the extension is used.
-
-### Create Scripts
-
-**table_columns:**
-```sql
--- Table: public.table_columns
-
--- DROP TABLE IF EXISTS public.table_columns;
-
-CREATE TABLE IF NOT EXISTS public.table_columns
-(
-    table_schema text COLLATE pg_catalog."default" NOT NULL,
-    table_name text COLLATE pg_catalog."default" NOT NULL,
-    column_name text COLLATE pg_catalog."default" NOT NULL,
-    column_type text COLLATE pg_catalog."default" NOT NULL,
-    is_not_null boolean,
-    column_default text COLLATE pg_catalog."default",
-    stmt text COLLATE pg_catalog."default" NOT NULL,
-    start_position text COLLATE pg_catalog."default",
-    end_position text COLLATE pg_catalog."default",
-    path_file character varying(125) COLLATE pg_catalog."default"
-)
-
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS public.table_columns
-    OWNER to postgres;
+```bash
+git clone https://github.com/mmoncure/pg_lens.git
+cd pg_lens
+npm install
+npm run compile
 ```
 
-**function_args:**
-```sql
--- Table: public.function_args
+`npm install` also installs the client's and the server's dependencies.
+The server is then `server/out/server.js`, started with `--stdio`.
 
--- DROP TABLE IF EXISTS public.function_args;
+Then set up your editor: [docs/EDITORS.md](docs/EDITORS.md) covers Sublime
+Text, VS Code, Neovim, Emacs, Helix, JetBrains IDEs and Zed.
 
-CREATE TABLE IF NOT EXISTS public.function_args
-(
-    function_name text COLLATE pg_catalog."default" NOT NULL,
-    argument_name text COLLATE pg_catalog."default" NOT NULL,
-    argument_type text COLLATE pg_catalog."default" NOT NULL,
-    argument_default text COLLATE pg_catalog."default",
-    stmt text COLLATE pg_catalog."default" NOT NULL,
-    start_position text COLLATE pg_catalog."default",
-    end_position text COLLATE pg_catalog."default",
-    path_file character varying(125) COLLATE pg_catalog."default"
-)
+**Run the server with the same node that ran `npm install`.** The parser is a
+native module built for that node's version, and another version can't load
+it. Give your editor an absolute path (`which node`), since editors started
+from a dock or launcher often don't see version managers like nvm.
 
-TABLESPACE pg_default;
+## Configuration
 
-ALTER TABLE IF EXISTS public.function_args
-    OWNER to postgres;
-```
+None is needed: by default, every `.sql` file in the workspace is one
+database, applied in path order.
 
-### Secrets
-
-Set your secrets in the settings for the extension. You'll need to set:
+If your workspace holds several databases, or files must apply in a
+particular order, list them in **manifests**. A manifest is a text file with
+one SQL file path per line, in deploy order. Paths are relative to the
+workspace root (or else to the manifest), and `#` starts a comment:
 
 ```
-postgres username
-postgres password
-postgres host
-postgres port
-database name
-logging checkbox
+# etc/orders.files.conf
+lib/shared.sql
+src/orders/schema.sql
+src/orders/functions.sql
 ```
 
-You can do this after you have installed the extension by right clicking it and picking settings from the context menu.
+Then point PG Lens at them in `.pglens.json` at the workspace root. A `*` in
+the last part of a path matches several manifests:
 
-## Releases
+```json
+{ "manifests": ["etc/*.files.conf"] }
+```
 
-Check out releases for the build .vsix extension!
+Each manifest becomes its own project, with its own catalog. A file listed
+in several (a shared library) is in each of them. A `.sql` file no manifest
+lists is treated as scratch work: it sees the project whose files sit
+nearest to it, and its own definitions never leak into that project.
+
+The same object can be passed as the server's **initialization options**
+instead, if you'd rather not add a file to the repository; `.pglens.json`
+takes precedence. Each editor's section of [docs/EDITORS.md](docs/EDITORS.md)
+shows where. In VS Code, use the `pgLens.manifests` setting.
+
+| Where | Setting | Meaning |
+| --- | --- | --- |
+| `.pglens.json` or initialization options | `manifests` | Manifest paths or patterns, relative to the workspace root. |
+| VS Code | `pgLens.manifests` | The same, from VS Code settings. |
+| VS Code | `pgLens.nodePath` | The node that runs the server: the one that ran `npm install`. |
+
+The server's log shows what it found. With manifests, it lists one project
+each, for example `indexed orders (12 files), billing (30 files)`.
+
+## Development
+
+```bash
+npm run compile
+node server/out/test/core.test.js
+node server/out/test/providers.test.js
+node server/out/test/workspace.test.js
+```
+
+The demo above is recorded from the real server: `docs/demo/record.js`
+types into `docs/demo/workspace/` over LSP and saves what completion
+returns, then `docs/demo/render.js` draws the frames (Chrome and ffmpeg
+needed).
+
+## Credits
+
+Parsing uses the tree-sitter SQL grammar by
+[@DerekStride](https://github.com/DerekStride/tree-sitter-sql), as forked at
+[maximjov/tree-sitter-sql](https://github.com/maximjov/tree-sitter-sql), and
+PostgreSQL's own parser through
+[libpg-query](https://www.npmjs.com/package/libpg-query).

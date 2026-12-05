@@ -1,0 +1,1810 @@
+{
+ "file": "close_month.sql",
+ "frames": [
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 0
+   },
+   "ms": 900
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    " ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 1
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 2
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  R",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 3
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RE",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 4
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RET",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 5
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETU",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 6
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETUR",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 7
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 8
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 9
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN Q",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 10
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QU",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 11
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUE",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 12
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUER",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 13
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 14
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 15
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY S",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 16
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SE",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 17
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SEL",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 18
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELE",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 19
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELEC",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 20
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 21
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 22
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT *",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 23
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 24
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * F",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 25
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FR",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 26
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FRO",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 27
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 28
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 29
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM t",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 30
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tm",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 31
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 32
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 33
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_t",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 34
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_to",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 35
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_tot",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 36
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_tota",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 37
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_total",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 38
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 39
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 40
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 41
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 42
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t W",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 43
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WH",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 44
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHE",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 45
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHER",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 46
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 47
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 48
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 49
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 50
+   },
+   "ms": 1870,
+   "popup": {
+    "items": [
+     {
+      "label": "account_id",
+      "detail": "t.account_id bigint"
+     },
+     {
+      "label": "total",
+      "detail": "t.total"
+     },
+     {
+      "label": "payments",
+      "detail": "t.payments"
+     }
+    ],
+    "prefix": ""
+   }
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.t",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 51
+   },
+   "ms": 70,
+   "popup": {
+    "items": [
+     {
+      "label": "total",
+      "detail": "t.total"
+     }
+    ],
+    "prefix": "t"
+   }
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.to",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 52
+   },
+   "ms": 770,
+   "popup": {
+    "items": [
+     {
+      "label": "total",
+      "detail": "t.total"
+     }
+    ],
+    "prefix": "to"
+   }
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.total",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 55
+   },
+   "ms": 400
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.total ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 56
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.total >",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 57
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.total > ",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 58
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.total > 0",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 59
+   },
+   "ms": 70
+  },
+  {
+   "lines": [
+    "CREATE OR REPLACE FUNCTION billing.close_month(",
+    "  _month DATE,",
+    "  account_id OUT BIGINT,",
+    "  total OUT NUMERIC) RETURNS SETOF RECORD AS",
+    "$$",
+    "BEGIN",
+    "  CREATE TEMP TABLE tmp_totals AS",
+    "    SELECT",
+    "      p.account_id,",
+    "      sum(p.amount) AS total,",
+    "      count(*) AS payments",
+    "    FROM billing.payment p",
+    "    WHERE date_trunc('month', p.posted) = _month",
+    "    GROUP BY 1;",
+    "",
+    "  UPDATE billing.account a SET balance = a.balance + t.total",
+    "  FROM tmp_totals t",
+    "  WHERE a.account_id = t.account_id;",
+    "  RETURN QUERY SELECT * FROM tmp_totals t WHERE t.total > 0;",
+    "END;",
+    "$$ LANGUAGE plpgsql;"
+   ],
+   "cursor": {
+    "line": 18,
+    "col": 60
+   },
+   "ms": 2570
+  }
+ ]
+}

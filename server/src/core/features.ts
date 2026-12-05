@@ -1,0 +1,635 @@
+/* Completion, go to definition, hover and diagnostics, with no database. */
+
+import { Catalog } from './catalog';
+import { DocumentModel, Context } from './document';
+import { identName, lex, significant } from './lexer';
+import { Column, FunctionDef, Loc, Relation, functionColumns } from './model';
+import { indexBody } from './indexer';
+import { PlVar } from './plpgsql';
+import { Binding, ParsedFragment, Scope, viewColumns } from './scope';
+import { Node, ancestors, field, identText, walk } from './ts';
+import { checkPlpgsql, checkSql } from './syntax';
+import { Routine } from './document';
+
+export type ItemKind = 'column' | 'table' | 'view' | 'type' | 'cte' | 'alias' | 'variable' | 'function' | 'schema' | 'parameter';
+
+export interface Item {
+	label: string;
+	kind: ItemKind;
+	detail?: string;
+	/** text to insert, when it differs from the label */
+	insertText?: string;
+	/** shown beside the label: for a provider set's column, who provides it */
+	labelDetail?: string;
+}
+
+/** a provider set's column: who provides it, against everyone who could */
+function providedBy(c: Column, set: Relation | undefined): string | undefined {
+	if (!c.providers || !set?.providers) return undefined;
+	const all = set.providers.map(p => p.schema ?? 'public');
+	if (c.providers.length === all.length) return `all ${all.length}`;
+	return c.providers.join(', ');
+}
+
+function providerNote(c: Column, set: Relation | undefined): string {
+	if (!c.providers || !set?.providers) return '';
+	const all = set.providers.map(p => p.schema ?? 'public');
+	return c.providers.length === all.length
+		? `  \nprovided by all ${all.length}`
+		: `  \nprovided by ${c.providers.join(', ')}`;
+}
+
+/** a provider set's columns, the ones every provider has first */
+function commonFirst(cols: Column[], set: Relation | undefined): Column[] {
+	if (!set?.providers) return cols;
+	const n = set.providers.length;
+	return [...cols.filter(c => c.providers?.length === n), ...cols.filter(c => c.providers?.length !== n)];
+}
+
+export interface Signature {
+	label: string;
+	/** each parameter's [start, end) within label */
+	parameters: { label: [number, number]; documentation?: string }[];
+	documentation?: string;
+}
+
+export interface SignatureHelp {
+	signatures: Signature[];
+	activeSignature: number;
+	activeParameter: number;
+}
+
+/** an unclosed call around the cursor */
+interface CallContext {
+	schema?: string;
+	name: string;
+	/** which argument the cursor is in, from 0 */
+	argIndex: number;
+	/** name => value, or name := value: the name */
+	namedArg?: string;
+	/** names already passed by name */
+	named: string[];
+}
+
+/* words followed by a parenthesis that aren't function calls */
+const NOT_CALLS = new Set(['in', 'values', 'exists', 'any', 'all', 'some', 'array', 'over', 'filter', 'within', 'using',
+	'on', 'as', 'table', 'select', 'where', 'and', 'or', 'not', 'case', 'when', 'then', 'else', 'from', 'join', 'into',
+	'returning', 'by', 'with', 'is', 'like', 'ilike', 'between', 'distinct', 'lateral', 'row', 'set', 'conflict', 'do',
+	'check', 'unique', 'key', 'references', 'if', 'elsif', 'while', 'return', 'raise', 'perform', 'execute', 'cast']);
+
+export interface Diagnostic {
+	start: number;
+	end: number;
+	severity: 'error' | 'warning' | 'information' | 'hint';
+	message: string;
+}
+
+const RELATION_KEYWORDS = new Set(['from', 'join', 'update', 'into', 'table', 'truncate']);
+const CLAUSE_KEYWORDS = new Set(['select', 'from', 'where', 'join', 'on', 'group', 'order', 'having', 'set',
+	'values', 'returning', 'using', 'limit', 'offset', 'window', 'when', 'then', 'else', 'into', 'update', 'table']);
+const IGNORED_SCHEMAS = new Set(['pg_catalog', 'information_schema']);
+
+export class Features {
+	constructor(readonly catalog: Catalog) {
+		catalog.viewResolver = viewColumns;
+	}
+
+	/* --- shared ----------------------------------------------------------- */
+
+	private wordAt(text: string, offset: number): { start: number; end: number } {
+		let s = offset;
+		while (s > 0 && /[A-Za-z0-9_$]/.test(text[s - 1])) s--;
+		let e = offset;
+		while (e < text.length && /[A-Za-z0-9_$]/.test(text[e])) e++;
+		return { start: s, end: e };
+	}
+
+	/** the names before `a.b.<here>`, outermost first */
+	private qualifiers(text: string, wordStart: number): string[] {
+		const out: string[] = [];
+		let i = wordStart;
+		for (;;) {
+			let j = i;
+			while (j > 0 && /\s/.test(text[j - 1])) j--;
+			if (text[j - 1] !== '.') break;
+			j--;
+			while (j > 0 && /\s/.test(text[j - 1])) j--;
+			let k = j;
+			if (text[k - 1] === '"') {
+				k--;
+				while (k > 0 && text[k - 1] !== '"') k--;
+				k--;
+				out.unshift(text.slice(k + 1, j - 1));
+			} else {
+				while (k > 0 && /[A-Za-z0-9_$]/.test(text[k - 1])) k--;
+				if (k === j) break;
+				out.unshift(text.slice(k, j).toLowerCase());
+			}
+			i = k;
+		}
+		return out;
+	}
+
+	/** is the offset where a relation name goes (after FROM, JOIN, UPDATE, ...)? */
+	private relationPosition(text: string, fragStart: number, wordStart: number): boolean {
+		const toks = significant(lex(text.slice(fragStart, wordStart), fragStart, false));
+		/* step back over a qualifier: FROM schema.<here> */
+		let k = toks.length - 1;
+		if (toks[k]?.text === '.') k -= 2;
+		const prev = toks[k];
+		if (!prev) return false;
+		if (prev.kind === 'word' && RELATION_KEYWORDS.has(prev.name!)) {
+			/* INSERT INTO / SELECT ... INTO / MERGE INTO all take relations; UPDATE in ON CONFLICT doesn't */
+			if (prev.name === 'update' && identName(toks[k - 1]) === 'do') return false;
+			return true;
+		}
+		if (prev.text !== ',') return false;
+		/* FROM a, <here>: the nearest clause keyword at this depth */
+		let depth = 0;
+		for (let j = k - 1; j >= 0; j--) {
+			const t = toks[j];
+			if (t.text === ')') depth++;
+			else if (t.text === '(') { if (depth === 0) return false; depth--; }
+			else if (depth === 0 && t.kind === 'word' && CLAUSE_KEYWORDS.has(t.name!)) return t.name === 'from';
+		}
+		return false;
+	}
+
+	private varColumns(model: DocumentModel, v: PlVar, ctx?: Context, offset?: number): Column[] {
+		let query = v.query;
+		/* a record filled by SELECT ... INTO r: that query's columns */
+		if (!query && ctx?.routine && offset !== undefined && (v.type === 'record' || !this.catalog.typeColumns(v.type))) {
+			query = model.assignmentOf(ctx.routine, v.name, offset);
+		}
+		if (query) {
+			const pf = new ParsedFragment(model.uri, model.split.masked, { ...query, kind: 'sql' });
+			const local = ctx ? this.localTables(model, { ...ctx, fragment: query }) : undefined;
+			return new Scope(this.catalog, pf, local).fragmentColumns();
+		}
+		return this.catalog.typeColumns(v.type) ?? [];
+	}
+
+	/** routine_name.param: parameters qualified by their function's name */
+	private qualifiedParams(ctx: Context, q: string): PlVar[] {
+		if (!ctx.routine || ctx.routine.def.name !== q) return [];
+		return ctx.vars.filter(v => v.kind === 'param' && !v.name.startsWith('$'));
+	}
+
+	private parsed(model: DocumentModel, ctx: Context, cursor?: { wordStart: number; offset: number }) {
+		if (!ctx.fragment) return undefined;
+		const pf = new ParsedFragment(model.uri, model.split.masked, ctx.fragment, cursor);
+		return { pf, scope: new Scope(this.catalog, pf, this.localTables(model, ctx)) };
+	}
+
+	/** temp tables (and others) created earlier in the routine the fragment is in */
+	private localTables(model: DocumentModel, ctx: Context): Map<string, Relation> | undefined {
+		const body = ctx.routine?.def.body;
+		if (!body || !ctx.fragment) return undefined;
+		const rels = indexBody(model.uri, model.split.masked, body.start, body.end, ctx.fragment.start);
+		const out = new Map<string, Relation>();
+		for (const r of rels) if (!r.schema) out.set(r.name, r);
+		return out;
+	}
+
+	/* --- calls ------------------------------------------------------------- */
+
+	/** the innermost unclosed function call before offset, from tokens: works on unfinished code */
+	private callAt(model: DocumentModel, offset: number): CallContext | undefined {
+		const text = model.split.masked;
+		const ctx = model.contextAt(offset);
+		const from = ctx.fragment?.start ?? ctx.routine?.def.body?.start ?? Math.max(0, offset - 4000);
+		const toks = significant(lex(text.slice(from, offset), from, false));
+		interface Frame { name?: string; schema?: string; commas: number; argStart: number; named: string[] }
+		const stack: Frame[] = [];
+		for (let i = 0; i < toks.length; i++) {
+			const t = toks[i];
+			const top = stack[stack.length - 1];
+			if (t.text === '(') {
+				const n = identName(toks[i - 1]);
+				const callable = n !== undefined && !(toks[i - 1].kind === 'word' && NOT_CALLS.has(n));
+				const schema = callable && toks[i - 2]?.text === '.' ? identName(toks[i - 3]) : undefined;
+				stack.push({ name: callable ? n : undefined, schema, commas: 0, argStart: i + 1, named: [] });
+			} else if (t.text === ')') {
+				stack.pop();
+			} else if (top && t.text === ',') {
+				top.commas++;
+				top.argStart = i + 1;
+			} else if (top && (t.text === '=>' || t.text === ':=') && i === top.argStart + 1 && identName(toks[i - 1])) {
+				top.named.push(identName(toks[i - 1])!);
+			}
+		}
+		/* the innermost call; a grouping parenthesis inside it doesn't count */
+		for (let k = stack.length - 1; k >= 0; k--) {
+			const f = stack[k];
+			if (!f.name) continue;
+			const head = toks.slice(f.argStart);
+			const named = head.length >= 2 && (head[1].text === '=>' || head[1].text === ':=') ? identName(head[0]) : undefined;
+			const done = named ? f.named.slice(0, -1) : f.named;
+			return { schema: f.schema, name: f.name, argIndex: f.commas, namedArg: named, named: done };
+		}
+		return undefined;
+	}
+
+	/** what a call takes: functions their input arguments, procedures OUT ones too */
+	private callableArgs(f: { kind: string; args: { mode: string }[] }) {
+		return f.args.filter(a => a.mode !== 'table' && (f.kind === 'procedure' || a.mode !== 'out')) as FunctionDef['args'];
+	}
+
+	signatureHelp(model: DocumentModel, offset: number): SignatureHelp | undefined {
+		const call = this.callAt(model, offset);
+		if (!call) return undefined;
+		const fns = this.catalog.functionsNamed(call.name, call.schema);
+		if (!fns.length) return undefined;
+		const signatures: Signature[] = [];
+		let activeSignature = -1;
+		let activeParameter = 0;
+		fns.forEach((f, k) => {
+			const args = this.callableArgs(f);
+			const head = `${f.schema ? f.schema + '.' : ''}${f.name}(`;
+			let label = head;
+			const parameters: Signature['parameters'] = [];
+			args.forEach((a, j) => {
+				if (j) label += ', ';
+				const p = `${a.name ? a.name + ' ' : ''}${a.mode !== 'in' && a.mode !== 'table' ? a.mode.toUpperCase() + ' ' : ''}${a.type}${a.hasDefault ? ' DEFAULT …' : ''}`;
+				parameters.push({ label: [label.length, label.length + p.length] });
+				label += p;
+			});
+			label += ')' + (f.returns ? ` → ${f.setof && !/^setof /.test(f.returns) && f.returns !== 'table' ? 'SETOF ' : ''}${f.returns}` : '');
+			const byName = call.namedArg ? args.findIndex(a => a.name === call.namedArg) : -1;
+			const param = byName >= 0 ? byName : call.argIndex;
+			const fits = byName >= 0 || param < args.length || args.some(a => a.mode === 'variadic');
+			if (fits && activeSignature < 0) {
+				activeSignature = k;
+				activeParameter = Math.min(param, Math.max(0, args.length - 1));
+			}
+			signatures.push({ label, parameters, documentation: `${f.kind}${f.loc.uri.startsWith('builtin:') ? ', built in' : ''}` });
+		});
+		return { signatures, activeSignature: Math.max(0, activeSignature), activeParameter };
+	}
+
+	/* --- completion -------------------------------------------------------- */
+
+	complete(model: DocumentModel, offset: number): Item[] {
+		const text = model.split.masked;
+		const word = this.wordAt(text, offset);
+		const quals = this.qualifiers(text, word.start);
+		const ctx = model.contextAt(offset);
+		const p = this.parsed(model, ctx, { wordStart: word.start, offset });
+		const node = p?.pf.placeholder();
+		const bindings: Binding[] = node && p ? p.scope.bindingsAt(node) : [];
+		const items: Item[] = [];
+
+		if (quals.length) {
+			const q = quals[quals.length - 1];
+			const b = bindings.find(x => x.name === q);
+			if (b) return dedupe(commonFirst(b.columns, b.relation).map(c => this.columnItem(c, b.name, b.relation)));
+			const v = ctx.vars.find(x => x.name === q);
+			if (v) return dedupe(this.varColumns(model, v, ctx, offset).map(c => this.columnItem(c, v.name)));
+			const params = this.qualifiedParams(ctx, q);
+			if (params.length) return params.map(p => ({ label: p.name, kind: 'variable' as const, detail: `parameter ${p.type ?? ''}`.trim() }));
+			/* schema.<here> */
+			const inRelation = ctx.fragment ? this.relationPosition(text, ctx.fragment.start, word.start) : false;
+			for (const r of this.catalog.allRelations(q)) {
+				if (inRelation && r.kind === 'type') continue;
+				items.push({ label: r.name, kind: r.kind === 'view' ? 'view' : r.kind === 'type' ? 'type' : 'table', detail: `${r.kind} ${q}.${r.name}` });
+			}
+			for (const f of this.catalog.allFunctions(q)) {
+				if (inRelation && !f.setof) continue;
+				items.push({ label: f.name, kind: 'function', detail: this.signature(f) });
+			}
+			/* a composite column: alias.col.<here> */
+			if (!items.length && quals.length >= 2) {
+				const owner = bindings.find(x => x.name === quals[quals.length - 2]);
+				const col = owner?.columns.find(c => c.name === q);
+				const cols = this.catalog.typeColumns(col?.type);
+				if (cols) return dedupe(cols.map(c => this.columnItem(c, q)));
+			}
+			return dedupe(items);
+		}
+
+		if (ctx.fragment && this.relationPosition(text, ctx.fragment.start, word.start)) {
+			const ctes = node && p ? p.scope.ctesAt(node) : new Map<string, Node>();
+			for (const name of ctes.keys()) items.push({ label: name, kind: 'cte', detail: 'CTE' });
+			for (const r of this.catalog.allRelations()) {
+				if (r.kind === 'type') continue;
+				items.push({ label: r.schema ? `${r.schema}.${r.name}` : r.name, kind: r.kind === 'view' ? 'view' : 'table', detail: r.kind });
+			}
+			for (const s of this.catalog.schemas()) items.push({ label: s, kind: 'schema', detail: 'schema' });
+			return dedupe(items);
+		}
+
+		/* inside a call: its parameters, for named notation (name => value) */
+		const call = this.callAt(model, offset);
+		if (call && !call.namedArg) {
+			const f = this.catalog.functionsNamed(call.name, call.schema)[0];
+			for (const a of f ? this.callableArgs(f) : []) {
+				if (!a.name || call.named.includes(a.name)) continue;
+				items.push({ label: `${a.name} =>`, insertText: `${a.name} => `, kind: 'parameter', detail: `${a.type}${a.hasDefault ? ' DEFAULT …' : ''}` });
+			}
+		}
+		for (const b of bindings) {
+			for (const c of commonFirst(b.columns, b.relation)) items.push(this.columnItem(c, b.name, b.relation));
+		}
+		for (const b of bindings) items.push({ label: b.name, kind: 'alias', detail: b.detail });
+		for (const v of ctx.vars) {
+			if (v.name.startsWith('$')) continue;
+			items.push({ label: v.name, kind: 'variable', detail: `${v.kind} ${v.type ?? ''}`.trim() });
+		}
+		for (const f of this.catalog.allFunctions()) {
+			items.push({ label: f.schema ? `${f.schema}.${f.name}` : f.name, kind: 'function', detail: this.signature(f) });
+		}
+		return dedupe(items);
+	}
+
+	private columnItem(c: Column, owner: string, set?: Relation): Item {
+		const by = providedBy(c, set);
+		return {
+			label: c.name, kind: 'column', labelDetail: by,
+			detail: `${owner}.${c.name}${c.type ? ' ' + c.type : ''}${by ? ` (${by})` : ''}`,
+		};
+	}
+
+	/** where a relation is defined: each provider's, for a provider set */
+	private relationLocs(r: Relation): { loc?: Loc; locs?: Loc[] } {
+		if (!r.providers) return { loc: r.loc };
+		const locs = r.providers.map(p => p.loc).filter((l): l is Loc => !!l);
+		return { loc: locs[0], locs };
+	}
+
+	private relationInfo(r: Relation): string {
+		const by = r.providers ? `  \nprovided by ${r.providers.map(p => p.schema ?? 'public').join(', ')}` : '';
+		return `${r.kind} ${r.schema ? r.schema + '.' : ''}${r.name}${by}  \n${commonFirst(r.columns, r).map(c => c.name).join(', ')}`;
+	}
+
+	private columnAnswer(owner: string, c: Column, b: { detail: string; relation?: Relation }) {
+		return {
+			loc: c.loc, locs: c.locs && c.locs.length > 1 ? c.locs : undefined,
+			info: `column ${owner}.${c.name}${c.type ? ': ' + c.type : ''}  \n${b.detail}${providerNote(c, b.relation)}`,
+		};
+	}
+
+	private signature(f: { schema?: string; name: string; args: { name?: string; type: string; mode: string }[]; returns?: string }): string {
+		const args = f.args.filter(a => a.mode !== 'table').map(a => `${a.name ? a.name + ' ' : ''}${a.mode !== 'in' ? a.mode.toUpperCase() + ' ' : ''}${a.type}`);
+		return `${f.schema ? f.schema + '.' : ''}${f.name}(${args.join(', ')})${f.returns ? ' → ' + f.returns : ''}`;
+	}
+
+	/* --- definition and hover ---------------------------------------------- */
+
+	/** what the identifier at offset refers to */
+	/** what's at offset: where it's defined (locs when there are several) and what to say about it */
+	resolve(model: DocumentModel, offset: number): { loc?: Loc; locs?: Loc[]; info: string } | undefined {
+		const text = model.split.masked;
+		const word = this.wordAt(text, offset);
+		if (word.start === word.end) return undefined;
+		const name = text.slice(word.start, word.end).toLowerCase();
+		const quals = this.qualifiers(text, word.start);
+		const ctx = model.contextAt(offset);
+		const p = this.parsed(model, ctx);
+		let node: Node | undefined;
+		if (p) {
+			const at = p.pf.toText(word.start);
+			node = p.pf.tree.rootNode.descendantForIndex(at, at + (word.end - word.start)) ?? undefined;
+		}
+		const bindings = node && p ? p.scope.bindingsAt(node) : [];
+		let after = word.end;
+		while (/\s/.test(text[after] ?? '')) after++;
+		const isCall = text[after] === '(';
+
+		if (quals.length) {
+			const q = quals[quals.length - 1];
+			const b = bindings.find(x => x.name === q);
+			if (b) {
+				const c = b.columns.find(x => x.name === name);
+				if (c) return this.columnAnswer(b.name, c, b);
+			}
+			const v = ctx.vars.find(x => x.name === q);
+			if (v) {
+				const c = this.varColumns(model, v, ctx, offset).find(x => x.name === name);
+				if (c) return { loc: c.loc, info: `field ${v.name}.${c.name}${c.type ? ': ' + c.type : ''}` };
+			}
+			const param = this.qualifiedParams(ctx, q).find(x => x.name === name);
+			if (param) return { loc: param.loc, info: `parameter ${param.name}${param.type ? ': ' + param.type : ''}` };
+			const f = this.catalog.functionsNamed(name, q)[0];
+			if (f && isCall) return { loc: f.loc, info: this.signature(f) };
+			const r = this.catalog.relation(name, q);
+			if (r) return { ...this.relationLocs(r), info: this.relationInfo(r) };
+			if (f) return { loc: f.loc, info: this.signature(f) };
+			return undefined;
+		}
+
+		if (isCall) {
+			const f = this.catalog.functionsNamed(name)[0];
+			if (f) return { loc: f.loc, info: this.signature(f) };
+		}
+		const v = ctx.vars.find(x => x.name === name);
+		if (v) return { loc: v.loc, info: `${v.kind === 'param' ? 'parameter' : 'variable'} ${v.name}${v.type ? ': ' + v.type : ''}` };
+
+		/*
+		 * An alias steps one level out each time: a use of t goes to the alias,
+		 * the alias to what it names in FROM (async.task_running), and that to
+		 * its CREATE.
+		 */
+		const b = bindings.find(x => x.name === name);
+		if (b) {
+			const onAlias = b.loc && b.loc.start <= word.start && word.end <= b.loc.end;
+			const loc = onAlias || !b.loc ? (b.source ?? b.target) : b.loc;
+			/* a provider set named in FROM: each provider */
+			if (!loc && b.relation?.providers) return { ...this.relationLocs(b.relation), info: this.relationInfo(b.relation) };
+			return { loc: loc ?? b.target, info: `${b.detail}  \n${commonFirst(b.columns, b.relation).map(c => c.name).join(', ')}` };
+		}
+		for (const x of bindings) {
+			const c = x.columns.find(y => y.name === name);
+			if (c) return this.columnAnswer(x.name, c, x);
+		}
+		if (node && p) {
+			const cte = p.scope.ctesAt(node).get(name);
+			if (cte) return { loc: p.pf.loc(cte.namedChildren[0]), info: `CTE ${name}` };
+		}
+		const r = this.catalog.relation(name);
+		if (r) return { ...this.relationLocs(r), info: this.relationInfo(r) };
+		const f = this.catalog.functionsNamed(name)[0];
+		if (f) return { loc: f.loc, info: this.signature(f) };
+		return undefined;
+	}
+
+	/* --- diagnostics ------------------------------------------------------- */
+
+	/** a syntax error at offset: underline the word (or character) there */
+	private syntaxError(text: string, offset: number, message: string): Diagnostic {
+		const w = this.wordAt(text, offset);
+		const start = w.end > offset ? Math.min(w.start, offset) : offset;
+		const end = w.end > offset ? w.end : Math.min(text.length, offset + 1);
+		return { start, end: Math.max(end, start + 1), severity: 'error', message };
+	}
+
+	/**
+	 * Syntax errors from PostgreSQL's own parser, one piece at a time: each
+	 * top-level statement, each SQL statement in a body, then each PL/pgSQL
+	 * body as a whole (for control flow), unless its SQL already failed.
+	 */
+	private syntaxDiagnostics(model: DocumentModel): Diagnostic[] {
+		const text = model.split.masked;
+		const out: Diagnostic[] = [];
+		for (const st of model.split.statements) {
+			const err = checkSql(text.slice(st.start, st.end));
+			if (err) out.push(this.syntaxError(text, st.start + err.offset, err.message));
+		}
+		const failed = new Set<Routine>();
+		for (const { fragment, routine } of model.allFragments()) {
+			if (!routine) continue;
+			const chars = text.slice(fragment.start, fragment.end).split('');
+			for (const m of fragment.masks) {
+				if (m.kind === 'create') continue;
+				for (let k = 0; k < m.text.length; k++) {
+					const p = m.start - fragment.start + k;
+					if (p >= 0 && p < chars.length) chars[p] = m.text[k];
+				}
+			}
+			const err = checkSql(chars.join(''));
+			if (err) {
+				out.push(this.syntaxError(text, fragment.start + err.offset, err.message));
+				failed.add(routine);
+			}
+		}
+		for (const r of model.routines) {
+			if (r.def.language !== 'plpgsql' || failed.has(r) || !r.def.body) continue;
+			const src = text.slice(r.source.start, r.source.end);
+			const err = checkPlpgsql(src, r.def.body.start - r.source.start);
+			if (err) out.push(this.syntaxError(text, r.source.start + err.offset, `PL/pgSQL: ${err.message}`));
+		}
+		return out;
+	}
+
+	diagnostics(model: DocumentModel): Diagnostic[] {
+		const out: Diagnostic[] = this.syntaxDiagnostics(model);
+		for (const { fragment } of model.allFragments()) {
+			const lead = identName(significant(lex(model.split.masked.slice(fragment.start, Math.min(fragment.end, fragment.start + 200)), 0, false))[0]);
+			if (!['select', 'with', 'insert', 'update', 'delete'].includes(lead ?? '') && !fragment.masks.length) continue;
+			const pf = new ParsedFragment(model.uri, model.split.masked, fragment);
+			const scope = new Scope(this.catalog, pf);
+			const root = pf.tree.rootNode;
+
+			/* provider sets read here, by the name they're read through (alias or name); and how many relations */
+			const sets = new Map<string, Relation>();
+
+			/* relations that aren't defined anywhere in the workspace */
+			walk(root, n => {
+				if (n.type !== 'object_reference') return;
+				const parent = n.parent;
+				if (!parent || !['relation', 'from', 'insert'].includes(parent.type)) return;
+				const schema = identText(field(n, 'schema'));
+				const name = identText(field(n, 'name'));
+				if (name && !schema && parent.type === 'relation') {
+					const set = this.catalog.relation(name);
+					if (set?.providers) sets.set(identText(field(parent, 'alias')) ?? name, set);
+				}
+				if (!name || (schema && IGNORED_SCHEMAS.has(schema)) || name.startsWith('pg_')) return;
+				if (!schema && scope.ctesAt(n).has(name)) return;
+				if (this.catalog.relation(name, schema) || this.catalog.functionsNamed(name, schema).length) return;
+				/* EXTRACT(x FROM y), SUBSTRING(x FROM n), ... are not relations */
+				if (ancestors(n).some(a => a.type === 'ERROR' || a.type === 'invocation')) return;
+				const l = pf.loc(n);
+				/* x IS DISTINCT FROM y: the grammar reads a FROM clause */
+				const before = model.split.masked.slice(Math.max(0, l.start - 400), l.start);
+				if (/distinct\s+from\s*$/i.test(before)) return;
+				/* FROM f() AS d(col type, ...): a column definition list */
+				if (/\bas\s+[A-Za-z_]\w*\s*\([^()]*$/i.test(before)) return;
+				out.push({ start: l.start, end: l.end, severity: 'hint', message: `${schema ? schema + '.' : ''}${name} is not defined in the workspace` });
+			});
+
+			/*
+			 * A column that no provider of a set has: a typo, most likely, since
+			 * every provider's columns are known.  Only where the reference is
+			 * surely to the set: alias.column, or a bare column in a statement
+			 * that reads nothing else.  Scope is worked out only for those.
+			 */
+			if (sets.size) walk(root, n => {
+				if (n.type !== 'field') return;
+				const nameNode = field(n, 'name');
+				const name = identText(nameNode);
+				if (!name || !nameNode) return;
+				const qual = n.namedChildren.find(c => c.type === 'object_reference');
+				const q = qual ? identText(field(qual, 'name')) : undefined;
+				if (qual && identText(field(qual, 'schema'))) return;
+				if (q && !sets.has(q)) return;
+				if (q && sets.get(q)!.columns.some(c => c.name === name)) return;
+				if (!q && [...sets.values()].some(x => x.columns.some(c => c.name === name))) return;
+				if (ancestors(n).some(a => a.type === 'ERROR')) return;
+				const l = pf.loc(nameNode);
+				const bindings = scope.bindingsAt(n);
+				let set: Relation | undefined;
+				if (q) {
+					/* the alias must really reach the set here, not an inner alias of the same name */
+					set = bindings.find(x => x.name === q)?.relation;
+					if (set !== sets.get(q)) return;
+				} else {
+					/*
+					 * A bare name: only when nothing in reach has it and everything
+					 * in reach is known (no relation from outside the workspace,
+					 * nothing with unresolved columns), and it's no variable or
+					 * output alias (ORDER BY total).
+					 */
+					set = bindings.find(x => x.relation?.providers)?.relation;
+					if (!set || bindings.some(x => !x.columns.length || x.columns.some(c => c.name === name))) return;
+					if (model.contextAt(l.start).vars.some(v => v.name === name)) return;
+					if (new RegExp(`\\bas\\s+${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(pf.text)) return;
+				}
+				out.push({ start: l.start, end: l.end, severity: 'warning', message: `${name}: no provider of ${set!.name} has this column` });
+			});
+		}
+		out.push(...this.providerDiagnostics(model));
+		return out;
+	}
+
+	/**
+	 * A provider here that lacks columns most of its fellow providers have:
+	 * maybe an adapter that's behind, maybe a different thing that shares
+	 * the name.  Said where it's defined, so it can be fixed, renamed or
+	 * accepted there.
+	 */
+	private providerDiagnostics(model: DocumentModel): Diagnostic[] {
+		const out: Diagnostic[] = [];
+		for (const r of this.catalog.relationsIn(model.uri)) {
+			/* views: the adapters.  Raw tables sharing a name (each PMS's own customer) are no contract */
+			if (!r.loc || r.kind !== 'view') continue;
+			const set = this.catalog.relation(r.name);
+			if (!set?.providers || set.providers.length < 3 || !set.providers.includes(r)) continue;
+			const me = r.schema ?? 'public';
+			const n = set.providers.length;
+			const lacks = set.columns.filter(c => c.providers && !c.providers.includes(me) && c.providers.length > n / 2);
+			if (!lacks.length) continue;
+			const names = lacks.map(c => c.name);
+			const list = names.length > 8 ? `${names.slice(0, 8).join(', ')} and ${names.length - 8} more` : names.join(', ');
+			out.push({
+				start: r.loc.start, end: r.loc.end, severity: 'information',
+				message: `${me}.${r.name} lacks ${list}, which most of the ${n} providers of ${r.name} have (${set.providers.map(p => p.schema ?? 'public').join(', ')})`,
+			});
+		}
+		return out;
+	}
+
+	/** a relation's columns, resolving a view if needed (for tests and tools) */
+	columnsOf(name: string, schema?: string): string[] {
+		const r = this.catalog.relation(name, schema);
+		return r ? r.columns.map(c => c.name) : [];
+	}
+
+	functionColumnsOf(name: string): string[] {
+		const f = this.catalog.functionsNamed(name)[0];
+		return f ? functionColumns(f).map(c => c.name) : [];
+	}
+}
+
+/* a column name that is a name: not an unaliased expression from a half-parsed statement */
+const NAME = /^(?:[A-Za-z_\u0080-\uffff][\w$\u0080-\uffff]*|"(?:[^"]|"")+")$/;
+
+function dedupe(items: Item[]): Item[] {
+	const seen = new Set<string>();
+	return items.filter(i => {
+		if (i.kind === 'column' && !NAME.test(i.label)) return false;
+		const k = `${i.kind}:${i.label}`;
+		if (seen.has(k)) return false;
+		seen.add(k);
+		return true;
+	});
+}
