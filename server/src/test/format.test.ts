@@ -32,6 +32,10 @@ void syntaxReady.then(() => {
 		`select id, type, key, replace(name, 'a', 'b'), now()::date, TRUE from widget where flag is not null;`,
 		`SELECT id, type, key, replace(name, 'a', 'b'), now()::DATE, true FROM widget WHERE flag IS NOT NULL;`);
 
+	same('a reserved word before a parenthesis is a keyword, not a function',
+		`SELECT a FROM t GROUP BY a having(count(*) > 1);`,
+		`SELECT a FROM t GROUP BY a HAVING(count(*) > 1);`);
+
 	same('a select: clauses level, items indented, AND/OR leading',
 		`SELECT
 a,

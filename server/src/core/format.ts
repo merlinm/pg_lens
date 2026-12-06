@@ -300,7 +300,9 @@ function casePass(text: string): Edit[] {
 		const call = next?.text === '(' && next.start === t.end;
 		const c = cls.get(t.start);
 		if (c === 'id' || VALUE_WORDS.has(w)) continue;
-		if (call && !PAREN_KEYWORDS.has(w) && !BUILTIN_TYPES.has(w)) continue;
+		/* reserved words can't be function names (except LEFT and RIGHT) */
+		const reserved = RESERVED.has(w) && w !== 'left' && w !== 'right';
+		if (call && !reserved && !PAREN_KEYWORDS.has(w) && !BUILTIN_TYPES.has(w)) continue;
 		if (c === 'kw') { set(t, w.toUpperCase(), BUILTIN_TYPES.has(w) ? 'type-case' : 'keyword-case'); continue; }
 		/* not parsed: PL/pgSQL, function headers, statements tree-sitter doesn't know */
 		if (RESERVED.has(w) || PLPGSQL_WORDS.has(w)) set(t, w.toUpperCase(), 'keyword-case');
