@@ -45,6 +45,10 @@ database connection.
 - **Semantic highlighting:** names coloured by what they resolve to
   (tables, types, columns, functions, PL/pgSQL variables and parameters), so a name
   that resolves to nothing stands out.
+- **Formatting**, in the editor (format document, format selection, format on
+  save) and on the command line (`pglens format`). It changes only
+  whitespace and the case of unquoted words, and checks that before saving
+  anything. There is one style for now; see [docs/FORMAT.md](docs/FORMAT.md).
 - **Signature help** for function and procedure calls, with overloads.
 - **Go to definition and hover.** A column goes to where it's defined; an
   alias goes to what it names, and from there to its `CREATE`.
@@ -158,6 +162,7 @@ npm run compile
 node server/out/test/core.test.js
 node server/out/test/providers.test.js
 node server/out/test/workspace.test.js
+node server/out/test/format.test.js
 ```
 
 The demo above is recorded from the real server: `docs/demo/record.js`

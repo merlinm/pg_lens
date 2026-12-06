@@ -81,6 +81,11 @@ export class DocumentModel {
 		return r.analysis;
 	}
 
+	/** the SQL statements and expressions in a routine's body */
+	fragmentsOf(r: Routine): Fragment[] {
+		return this.analysis(r).fragments;
+	}
+
 	/** the innermost routine whose body contains offset */
 	routineAt(offset: number): Routine | undefined {
 		let best: Routine | undefined;

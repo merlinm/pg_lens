@@ -173,6 +173,14 @@ The kinds are `namespace`, `class`, `type`, `function`, `property`,
 `parameter` and `variable`, with the modifiers `declaration` and `defaultLibrary` (built-in
 functions). **LSP: Show Scope Name** shows what a name got.
 
+**Formatting.** **LSP: Format File** and **LSP: Format Selection** use PG
+Lens. To format on save, add this to Preferences → Package Settings → LSP →
+Settings:
+
+```jsonc
+{ "lsp_format_on_save": true }
+```
+
 ## VS Code
 
 The repository is a VS Code extension (`client/`) that starts the server
@@ -301,4 +309,5 @@ initialization options of `{ "manifests": [...] }`. The server supports:
 - signature help for function and procedure calls (on `(` and `,`), with
   `name =>` completion for named arguments;
 - diagnostics both ways: pulled if the client supports it (LSP 3.17),
-  otherwise pushed.
+  otherwise pushed;
+- formatting of a document or a range (see [FORMAT.md](FORMAT.md)).

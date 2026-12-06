@@ -18,6 +18,9 @@
 		"onLanguage:sql"
 	],
 	"main": "./client/out/extension",
+	"bin": {
+		"pglens": "./server/out/cli.js"
+	},
 	"contributes": {
 		"configuration": [
 			{

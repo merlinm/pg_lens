@@ -28,6 +28,9 @@ import {
 	Hover,
 	MarkupKind,
 	SignatureHelp,
+	TextEdit,
+	DocumentFormattingParams,
+	DocumentRangeFormattingParams,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -39,6 +42,7 @@ import { DocumentModel } from './core/document';
 import { Features, ItemKind, SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES } from './core/features';
 import { Loc } from './core/model';
 import { syntaxReady } from './core/syntax';
+import { changedLines, format } from './core/format';
 import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -156,6 +160,8 @@ connection.onInitialize(async (params: InitializeParams) => {
 			signatureHelpProvider: { triggerCharacters: ['(', ','], retriggerCharacters: [')'] },
 			...(pullDiagnostics ? { diagnosticProvider: { interFileDependencies: true, workspaceDiagnostics: false } } : {}),
 			semanticTokensProvider: { legend, full: true },
+			documentFormattingProvider: true,
+			documentRangeFormattingProvider: true,
 		},
 	};
 	return result;
@@ -373,6 +379,38 @@ connection.languages.semanticTokens.on(params => {
 		log(`semantic tokens: ${(e as Error).stack}`);
 	}
 	return builder.build();
+});
+
+/*
+ * Formatting: the whole document is formatted, and only changed lines are
+ * sent back (a range keeps the changes to its lines).  The formatter keeps
+ * line breaks, so line N of the result is line N of the document.
+ */
+function formatEdits(doc: TextDocument, range?: { start: number; end: number }): TextEdit[] {
+	try {
+		const text = doc.getText();
+		const r = format(text);
+		if (r.error) {
+			void connection.window.showWarningMessage(`PG Lens didn't format ${path.basename(doc.uri)}: ${r.error}`);
+			return [];
+		}
+		return changedLines(text, r.text)
+			.filter(c => !range || (c.line >= range.start && c.line <= range.end))
+			.map(c => TextEdit.replace({ start: { line: c.line, character: 0 }, end: { line: c.line, character: c.before.length } }, c.after));
+	} catch (e) {
+		log(`formatting: ${(e as Error).stack}`);
+		return [];
+	}
+}
+
+connection.onDocumentFormatting((params: DocumentFormattingParams): TextEdit[] => {
+	const doc = documents.get(params.textDocument.uri);
+	return doc ? formatEdits(doc) : [];
+});
+
+connection.onDocumentRangeFormatting((params: DocumentRangeFormattingParams): TextEdit[] => {
+	const doc = documents.get(params.textDocument.uri);
+	return doc ? formatEdits(doc, { start: params.range.start.line, end: params.range.end.line }) : [];
 });
 
 documents.listen(connection);
