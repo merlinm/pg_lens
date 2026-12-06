@@ -146,7 +146,7 @@ function indexStatements(uri: string, masked: string, initial: { tokens: Token[]
 				continue;
 			}
 
-			let i = skipWords(s, 1, ['or', 'replace', 'temp', 'temporary', 'unlogged', 'global', 'local', 'recursive']);
+			let i = skipWords(s, 1, ['or', 'replace', 'temp', 'temporary', 'unlogged', 'global', 'local', 'recursive', 'foreign']);
 			let kind = identName(s[i]);
 			if (kind === 'materialized') { i++; kind = 'view'; }
 			if (kind !== 'table' && kind !== 'view' && kind !== 'type' && kind !== 'domain') continue;

@@ -537,6 +537,22 @@ END $$ LANGUAGE plpgsql;`;
 		report(JSON.stringify(types) === JSON.stringify(want), 'types: definitions, column and argument types, RETURNS, DECLARE, casts', JSON.stringify(types));
 	}
 
+	{
+		/* CREATE INDEX names the table's columns; CREATE FOREIGN TABLE is a table */
+		const text = `CREATE FOREIGN TABLE app.remote (rid BIGINT, label TEXT) SERVER other;
+CREATE INDEX ix ON app.payment (account_id, lower(memo)) INCLUDE (amount) WHERE amount > 0;
+SELECT r.label FROM app.remote r;`;
+		const local = new Catalog(catalog);
+		local.update('file:///idx.sql', text);
+		report(JSON.stringify(local.relation('remote', 'app')?.columns.map(c => c.name)) === '["rid","label"]',
+			'foreign table: indexed with its columns', JSON.stringify(local.relation('remote', 'app')));
+		const toks = new Features(local).semanticTokens(new DocumentModel('file:///idx.sql', text));
+		const at = (needle: string) => toks.find(t => t.start === text.indexOf(needle))?.type ?? 'none';
+		const got = ['ix ON', 'account_id,', 'memo))', 'amount) WHERE', 'amount >', 'label FROM'].map(n => `${n}:${at(n)}`);
+		report(JSON.stringify(got) === JSON.stringify(['ix ON:none', 'account_id,:property', 'memo)):property', 'amount) WHERE:property', 'amount >:property', 'label FROM:property']),
+			'index: columns, expressions, INCLUDE and WHERE are the table\'s columns', JSON.stringify(got));
+	}
+
 	console.log(`${pass} of ${pass + fail} passed`);
 	process.exit(fail ? 1 : 0);
 }

@@ -7,7 +7,7 @@ import { Column, FunctionDef, Loc, Relation, functionColumns } from './model';
 import { indexBody } from './indexer';
 import { PlVar } from './plpgsql';
 import { Binding, ParsedFragment, Scope, viewColumns } from './scope';
-import { Node, ancestors, field, identText, walk } from './ts';
+import { Node, ancestors, field, firstChildOfType, identText, walk } from './ts';
 import { checkPlpgsql, checkSql } from './syntax';
 import { Routine } from './document';
 
@@ -573,8 +573,7 @@ export class Features {
 				if (!b) bindingCache.set(parent.id, b = scope.bindingsAt(n));
 				return b;
 			};
-			const relationNamed = (name: string, schema?: string) =>
-				(!schema && local?.get(name)) || this.catalog.relation(name, schema);
+			const relationNamed = (name: string, schema?: string) => scope.lookup(name, schema);
 
 			walk(pf.tree.rootNode, n => {
 				switch (n.type) {
@@ -625,6 +624,19 @@ export class Features {
 						span(field(qual, 'schema'), 'namespace');
 						span(field(qual, 'name'), 'class');
 						if (r.columns.some(c => c.name === name)) span(nameNode, 'property');
+						return;
+					}
+					case 'create_index': {
+						/* index columns, expressions and the partial-index WHERE name the indexed table's columns */
+						const ref = firstChildOfType(n, 'object_reference');
+						const r = ref ? relationNamed(identText(field(ref, 'name')) ?? '', identText(field(ref, 'schema'))) : undefined;
+						if (!r) return;
+						const has = (name: string | undefined) => !!name && r.columns.some(c => c.name === name);
+						walk(n, x => {
+							if (x.type !== 'field' || x.namedChildren.some(c => c.type === 'object_reference')) return;
+							const col = field(x, 'column') ?? field(x, 'name');
+							if (col?.type === 'identifier' && has(identText(col))) span(col, 'property');
+						});
 						return;
 					}
 					case 'field_selection': {

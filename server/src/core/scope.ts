@@ -115,7 +115,8 @@ export class Scope {
 	/** `local`: tables created earlier in the same function, which shadow the catalog */
 	constructor(private catalog: Catalog, private pf: ParsedFragment, private local?: Map<string, Relation>) {}
 
-	private lookup(name: string, schema?: string): Relation | undefined {
+	/** a relation by name: a table created earlier in the function, or the catalog's (columns resolved) */
+	lookup(name: string, schema?: string): Relation | undefined {
 		const l = !schema ? this.local?.get(name) : undefined;
 		if (l) {
 			if (!l.resolved) {
