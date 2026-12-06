@@ -38,6 +38,8 @@ export interface Relation {
 	 * time).  The relation is their union; each column says who provides it.
 	 */
 	providers?: Relation[];
+	/** a type that isn't a composite: it has no columns */
+	typeKind?: 'enum' | 'domain' | 'range' | 'base';
 }
 
 export type ArgMode = 'in' | 'out' | 'inout' | 'variadic' | 'table';

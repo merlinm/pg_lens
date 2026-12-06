@@ -78,8 +78,8 @@ const NOT_CALLS = new Set(['in', 'values', 'exists', 'any', 'all', 'some', 'arra
 	'check', 'unique', 'key', 'references', 'if', 'elsif', 'while', 'return', 'raise', 'perform', 'execute', 'cast']);
 
 /** a name, classified by what it resolves to */
-export type TokenType = 'namespace' | 'class' | 'function' | 'property' | 'parameter' | 'variable';
-export const TOKEN_TYPES: TokenType[] = ['namespace', 'class', 'function', 'property', 'parameter', 'variable'];
+export type TokenType = 'namespace' | 'class' | 'type' | 'function' | 'property' | 'parameter' | 'variable';
+export const TOKEN_TYPES: TokenType[] = ['namespace', 'class', 'type', 'function', 'property', 'parameter', 'variable'];
 export const TOKEN_MODIFIERS = ['declaration', 'defaultLibrary'] as const;
 
 export interface SemanticToken {
@@ -517,7 +517,7 @@ export class Features {
 
 		/* what this file defines */
 		for (const r of this.catalog.relationsIn(model.uri)) {
-			named(r.loc, 'class', { declaration: true });
+			named(r.loc, r.kind === 'type' ? 'type' : 'class', { declaration: true });
 			for (const c of r.columns) named(c.loc, 'property', { declaration: true });
 		}
 		for (const f of this.catalog.allFunctions()) {
@@ -592,7 +592,9 @@ export class Features {
 							if (f) span(nameNode, 'function', { builtin: isBuiltin(f) });
 							return;
 						}
-						if ((!schema && scope.ctesAt(n).has(name)) || relationNamed(name, schema)) span(nameNode, 'class');
+						if (!schema && scope.ctesAt(n).has(name)) { span(nameNode, 'class'); return; }
+						const r = relationNamed(name, schema);
+						if (r) span(nameNode, r.kind === 'type' ? 'type' : 'class');
 						return;
 					}
 					case 'field': {
@@ -652,6 +654,39 @@ export class Features {
 				}
 			});
 		}
+		/*
+		 * Workspace types wherever else they're named: column and argument
+		 * types, RETURNS, DECLARE, casts the grammar missed.  Only where
+		 * nothing else claimed the name.
+		 */
+		const typeOf = new Map<string, boolean>();
+		const isType = (name: string, schema?: string) => {
+			const key = `${schema ?? ''}.${name}`;
+			let t = typeOf.get(key);
+			if (t === undefined) typeOf.set(key, t = this.catalog.relation(name, schema)?.kind === 'type');
+			return t;
+		};
+		const scan = (start: number, end: number) => {
+			const toks = significant(lex(model.split.masked.slice(start, end), start, false));
+			for (let k = 0; k < toks.length; k++) {
+				const t = toks[k];
+				if (t.kind === 'dollar' && t.bodyStart !== undefined) { scan(t.bodyStart, t.bodyEnd!); continue; }
+				if (t.kind !== 'word' && t.kind !== 'qident') continue;
+				if (toks[k - 1]?.text === '.') continue;
+				const name = identName(t)!;
+				const next = toks[k + 1];
+				if (next?.text === '.' && toks[k + 2] && (toks[k + 2].kind === 'word' || toks[k + 2].kind === 'qident')) {
+					const inner = toks[k + 2];
+					if (isType(identName(inner)!, name)) {
+						put(t.start, t.end, 'namespace', {}, false);
+						put(inner.start, inner.end, 'type', {}, false);
+					}
+					continue;
+				}
+				if (isType(name)) put(t.start, t.end, 'type', {}, false);
+			}
+		};
+		scan(0, model.split.masked.length);
 		return [...out.values()].sort((a, b) => a.start - b.start);
 	}
 

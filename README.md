@@ -43,7 +43,7 @@ database connection.
   `(expr).field`; variables and
   record fields; schema-qualified names; named arguments (`name => `).
 - **Semantic highlighting:** names coloured by what they resolve to
-  (tables, columns, functions, PL/pgSQL variables and parameters), so a name
+  (tables, types, columns, functions, PL/pgSQL variables and parameters), so a name
   that resolves to nothing stands out.
 - **Signature help** for function and procedure calls, with overloads.
 - **Go to definition and hover.** A column goes to where it's defined; an

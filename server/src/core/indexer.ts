@@ -149,7 +149,7 @@ function indexStatements(uri: string, masked: string, initial: { tokens: Token[]
 			let i = skipWords(s, 1, ['or', 'replace', 'temp', 'temporary', 'unlogged', 'global', 'local', 'recursive']);
 			let kind = identName(s[i]);
 			if (kind === 'materialized') { i++; kind = 'view'; }
-			if (kind !== 'table' && kind !== 'view' && kind !== 'type') continue;
+			if (kind !== 'table' && kind !== 'view' && kind !== 'type' && kind !== 'domain') continue;
 			i++;
 			if (identName(s[i]) === 'if' && identName(s[i + 1]) === 'not' && identName(s[i + 2]) === 'exists') i += 3;
 			const on = objectName(s, i);
@@ -193,8 +193,16 @@ function indexStatements(uri: string, masked: string, initial: { tokens: Token[]
 					rel.query = { uri, start: s[asAt + 1].start, end: st.end, text: masked.slice(s[asAt + 1].start, s[s.length - 1].end) };
 				}
 				relations.push(rel);
+			} else if (kind === 'domain') {
+				relations.push({ schema: on.schema, name: on.name, kind: 'type', columns: [], loc, typeKind: 'domain' });
 			} else if (kind === 'type') {
-				if (identName(s[i]) !== 'as' || s[i + 1]?.text !== '(') continue;   // enums, ranges, base types
+				/* enums, ranges and base types: names only */
+				if (identName(s[i]) !== 'as' || s[i + 1]?.text !== '(') {
+					const as = identName(s[i]) === 'as' ? identName(s[i + 1]) : undefined;
+					const typeKind = as === 'enum' ? 'enum' : as === 'range' ? 'range' : 'base';
+					relations.push({ schema: on.schema, name: on.name, kind: 'type', columns: [], loc, typeKind });
+					continue;
+				}
 				const rel: Relation = { schema: on.schema, name: on.name, kind: 'type', columns: [], loc };
 				const { inner } = parenAt(s, i + 1);
 				for (const el of splitTopLevel(inner)) {

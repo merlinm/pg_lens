@@ -263,6 +263,6 @@ export class Catalog {
 		if (/%type$/.test(t)) return undefined;
 		const parts = t.split('.').map(p => p.replace(/^"|"$/g, ''));
 		const rel = parts.length === 2 ? this.relation(parts[1], parts[0]) : this.relation(parts[0]);
-		return rel?.columns;
+		return rel?.typeKind ? undefined : rel?.columns;
 	}
 }

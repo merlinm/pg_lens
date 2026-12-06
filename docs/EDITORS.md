@@ -146,8 +146,9 @@ language server:
 ```
 
 **Highlighting.** PG Lens colours names by what they resolve to: schemas,
-tables and views (and the aliases and CTEs that name them), columns,
-functions, and PL/pgSQL parameters and variables. A name it can't resolve
+tables and views (and the aliases and CTEs that name them), types defined in
+the workspace (composites, enums, domains), columns, functions, and PL/pgSQL
+parameters and variables. A name it can't resolve
 keeps your syntax package's colour, so an unexpectedly plain name is worth a
 second look. It's off by default in Sublime's LSP package; turn it on in
 Preferences → Package Settings → LSP → Settings:
@@ -168,8 +169,8 @@ add `semantic_tokens` to the `pg_lens` client, for example:
 }
 ```
 
-The kinds are `namespace`, `class`, `function`, `property`, `parameter` and
-`variable`, with the modifiers `declaration` and `defaultLibrary` (built-in
+The kinds are `namespace`, `class`, `type`, `function`, `property`,
+`parameter` and `variable`, with the modifiers `declaration` and `defaultLibrary` (built-in
 functions). **LSP: Show Scope Name** shows what a name got.
 
 ## VS Code
@@ -294,7 +295,7 @@ initialization options of `{ "manifests": [...] }`. The server supports:
 - completion (lists are marked incomplete, so clients ask again as you
   type), go to definition (several locations for names defined in several
   schemas), and hover;
-- semantic tokens: `namespace`, `class`, `function`, `property`,
+- semantic tokens: `namespace`, `class`, `type`, `function`, `property`,
   `parameter` and `variable`, with the modifiers `declaration` and
   `defaultLibrary`;
 - signature help for function and procedure calls (on `(` and `,`), with

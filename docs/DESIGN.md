@@ -129,8 +129,10 @@ shadow the workspace catalog, so two functions can each have their own
 
 Semantic tokens use the same resolution, applied to every name in the file
 instead of the one under the cursor: each statement is parsed once, and
-each name is coloured by what it resolves to (schema, relation, column,
-function, parameter, variable). Names that resolve to nothing get no token,
+each name is coloured by what it resolves to (schema, relation, type,
+column, function, parameter, variable). Types are the workspace's own
+(composites, enums, domains, ranges); built-in type names are keywords the
+editor's syntax already colours. Names that resolve to nothing get no token,
 so they keep the editor's own syntax colour; that's deliberate, as an
 unresolved name isn't proof of an error. Definitions (`CREATE TABLE` names
 and columns, aliases, CTEs, output column aliases, `DECLARE`d variables)

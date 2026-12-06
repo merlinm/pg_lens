@@ -513,6 +513,30 @@ CREATE AGGREGATE app.any_overlap(DATERANGE) (SFUNC = app.span_step, STYPE = app.
 		report(JSON.stringify(labels) === '["covered","overlapped"]', 'field selection: completion after ).', JSON.stringify(labels));
 	}
 
+	{
+		/* types: enums, domains and composites, wherever they're named */
+		const text = `CREATE TYPE app.flag_t AS ENUM ('a', 'b');
+CREATE DOMAIN app.cents AS BIGINT;
+CREATE TYPE app.pair_t AS (x INT, y INT);
+CREATE TABLE app.thing (id BIGINT, flags app.flag_t[], price app.cents);
+CREATE FUNCTION app.g(_p app.pair_t) RETURNS app.flag_t AS $$
+DECLARE
+  _f app.flag_t;
+BEGIN
+  SELECT CASE WHEN true THEN 'a' END::app.flag_t[] INTO _f;
+  RETURN _f;
+END $$ LANGUAGE plpgsql;`;
+		const local = new Catalog(catalog);
+		local.update('file:///types.sql', text);
+		report(local.relation('flag_t', 'app')?.typeKind === 'enum' && local.relation('cents', 'app')?.typeKind === 'domain'
+			&& local.typeColumns('app.flag_t') === undefined && local.typeColumns('app.pair_t')?.length === 2,
+			'types: enums and domains are indexed, with no columns', '');
+		const toks = new Features(local).semanticTokens(new DocumentModel('file:///types.sql', text));
+		const types = toks.filter(t => t.type === 'type').map(t => text.slice(t.start, t.end) + (t.declaration ? '*' : ''));
+		const want = ['flag_t*', 'cents*', 'pair_t*', 'flag_t', 'cents', 'pair_t', 'flag_t', 'flag_t', 'flag_t'];
+		report(JSON.stringify(types) === JSON.stringify(want), 'types: definitions, column and argument types, RETURNS, DECLARE, casts', JSON.stringify(types));
+	}
+
 	console.log(`${pass} of ${pass + fail} passed`);
 	process.exit(fail ? 1 : 0);
 }
