@@ -573,8 +573,8 @@ export class Features {
 			}
 		}
 
-		/* SQL: what each name resolves to in its statement */
-		for (const { fragment, routine } of model.allFragments()) {
+		/* SQL: what each name resolves to in its statement or expression */
+		for (const { fragment, routine } of model.allFragments(true)) {
 			const ctx: Context = { fragment, vars: [], routine };
 			const local = this.localTables(model, ctx);
 			const pf = new ParsedFragment(model.uri, model.split.masked, fragment);

@@ -120,14 +120,18 @@ export class DocumentModel {
 		return { fragment: { start: statement.start, end, kind: 'sql', masks }, vars: [], statement };
 	}
 
-	/** every SQL fragment in the document: top-level statements and those in bodies */
-	allFragments(): { fragment: Fragment; routine?: Routine }[] {
+	/**
+	 * every SQL fragment in the document: top-level statements and those in
+	 * bodies, and with expressions, PL/pgSQL expressions too (DECLARE
+	 * defaults, the right of :=, conditions)
+	 */
+	allFragments(expressions = false): { fragment: Fragment; routine?: Routine }[] {
 		const out: { fragment: Fragment; routine?: Routine }[] = [];
 		for (const st of this.split.statements) {
 			const routines = this.routines.filter(r => r.statement === st);
 			if (routines.length) {
 				for (const routine of routines) {
-					for (const f of this.analysis(routine).fragments) if (f.kind === 'sql') out.push({ fragment: f, routine });
+					for (const f of this.analysis(routine).fragments) if (expressions || f.kind === 'sql') out.push({ fragment: f, routine });
 				}
 				continue;
 			}

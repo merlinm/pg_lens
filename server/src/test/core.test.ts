@@ -554,6 +554,27 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* PL/pgSQL expressions are coloured too: a DECLARE default, the right of := */
+		const text = `CREATE TABLE app.widget_control (widget_kind TEXT);
+CREATE FUNCTION app.widget_args(_a JSONB) RETURNS JSONB AS $$ SELECT _a $$ LANGUAGE sql;
+CREATE PROCEDURE app.widget_run(_a JSONB) AS $$
+DECLARE
+  _kind TEXT DEFAULT (SELECT widget_kind FROM app.widget_control);
+  _b JSONB;
+BEGIN
+  _b := app.widget_args(_a);
+END;
+$$ LANGUAGE plpgsql;`;
+		const local = new Catalog(catalog);
+		local.update('file:///expr.sql', text);
+		const toks = new Features(local).semanticTokens(new DocumentModel('file:///expr.sql', text));
+		const at = (needle: string) => toks.find(t => t.start === text.lastIndexOf(needle))?.type ?? 'none';
+		const got = ['widget_kind FROM', 'widget_control);', 'widget_args(_a);'].map(n => `${n}:${at(n)}`);
+		report(JSON.stringify(got) === JSON.stringify(['widget_kind FROM:property', 'widget_control);:class', 'widget_args(_a);:function']),
+			'PL/pgSQL expressions: names in DECLARE defaults and assignments are coloured', JSON.stringify(got));
+	}
+
+	{
 		/* REFERENCES t (a, b) names t's columns; quoted names are identifiers */
 		const text = `CREATE TABLE app.parent_load ("LoadID" TEXT, posted DATE);
 CREATE TABLE app.child_load (
