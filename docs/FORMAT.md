@@ -52,13 +52,18 @@ There is one style for now, with two-space indentation:
   statements one level under BEGIN, THEN, ELSE and LOOP.
 - **Comments** on their own line take the indentation of the code after
   them. A block comment moves as a whole.
-- **Line breaks in queries:** a query written on one line stays on one line
-  if it fits the width (100 columns). A query already written over several
-  lines, or one too long for the width, puts each clause on its own line:
-  FROM, JOIN, WHERE, GROUP BY, ORDER BY, HAVING, WINDOW, UNION, RETURNING,
-  ON CONFLICT. The SELECT after UNION [ALL] stays on its line. A WHERE or
-  HAVING with several conditions puts them one per line, AND / OR leading.
-  Each subquery decides for itself.
+- **Line breaks in queries:** a statement's driver keeps what completes it
+  (`UPDATE foo SET`, `INSERT INTO foo`, `JOIN foo ON`); dependent clauses
+  each start a line. A query written on one line stays on one line if it
+  fits the width (80 columns). A query already written over several lines,
+  or one too long for the width, puts each clause on its own line: FROM,
+  JOIN, WHERE, GROUP BY, ORDER BY, HAVING, WINDOW, UNION, RETURNING, ON
+  CONFLICT. The SELECT after UNION [ALL] stays on its line. The conditions
+  of a WHERE or HAVING stay on its line if written that way and they fit;
+  otherwise they go one per line, AND / OR leading. It's one style or the
+  other, never a mix. Each subquery decides for itself.
+- **Split string literals** are left as written, moving only with the line
+  before them.
 
 Not done yet: breaking long lines other than queries, and other styles.
 

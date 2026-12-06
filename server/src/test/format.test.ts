@@ -29,8 +29,8 @@ function same(name: string, input: string, want: string): void {
 
 void syntaxReady.then(() => {
 	same('keywords and built-in types upper case, identifiers and functions as written, true/false lower',
-		`select id, type, key, replace(name, 'a', 'b'), now()::date, TRUE from widget where flag is not null;`,
-		`SELECT id, type, key, replace(name, 'a', 'b'), now()::DATE, true FROM widget WHERE flag IS NOT NULL;`);
+		`select id, type, key, replace(n, 'a', 'b'), now()::date, TRUE from w;`,
+		`SELECT id, type, key, replace(n, 'a', 'b'), now()::DATE, true FROM w;`);
 
 	same('a reserved word before a parenthesis is a keyword, not a function',
 		`SELECT a FROM t GROUP BY a having(count(*) > 1);`,
@@ -209,7 +209,7 @@ $code$;`);
 		`CREATE FUNCTION f(name text, OUT date date) AS $$ BEGIN END; $$ LANGUAGE plpgsql;`,
 		`CREATE FUNCTION f(name TEXT, OUT date DATE) AS $$ BEGIN END; $$ LANGUAGE PLPGSQL;`);
 
-	same('a query already split: a clause per line, SELECT joins UNION ALL, conditions one per line',
+	same('a query already split: a clause per line, SELECT joins UNION ALL, conditions that fit stay on one line',
 		`SELECT
   a,
   b
@@ -223,10 +223,45 @@ SELECT c FROM bar WHERE x != y AND z BETWEEN 1 AND 2 having(true);`,
 FROM foo
 UNION ALL SELECT c
 FROM bar
-WHERE
-  x != y
-  AND z BETWEEN 1 AND 2
+WHERE x != y AND z BETWEEN 1 AND 2
 HAVING(true);`);
+
+	same('conditions partly split go one per line',
+		`SELECT a
+FROM t
+WHERE x = 1 AND y = 2
+  AND z = 3;`,
+		`SELECT a
+FROM t
+WHERE
+  x = 1
+  AND y = 2
+  AND z = 3;`);
+
+	same('conditions too long for the width go one per line',
+		`SELECT a
+FROM t
+WHERE widget_identifier > 100 AND widget_description IS NOT NULL AND widget_active;`,
+		`SELECT a
+FROM t
+WHERE
+  widget_identifier > 100
+  AND widget_description IS NOT NULL
+  AND widget_active;`);
+
+	same('a string literal continuing another is placed as written',
+		`DO $$
+BEGIN
+      RAISE NOTICE 'one '
+               'two';
+END;
+$$;`,
+		`DO $$
+BEGIN
+  RAISE NOTICE 'one '
+           'two';
+END;
+$$;`);
 
 	same('a query on one line that fits is left alone', `SELECT a FROM t WHERE x = 1 AND y = 2;`, `SELECT a FROM t WHERE x = 1 AND y = 2;`);
 
@@ -241,9 +276,7 @@ WHERE EXISTS (SELECT 1 FROM u WHERE u.a = t.a AND u.b = 1);`);
 		`SELECT widget_identifier, widget_description FROM widget_catalog WHERE widget_identifier > 100 AND active ORDER BY 1;`,
 		`SELECT widget_identifier, widget_description
 FROM widget_catalog
-WHERE
-  widget_identifier > 100
-  AND active
+WHERE widget_identifier > 100 AND active
 ORDER BY 1;`);
 
 	/* the check: only whitespace and the case of unquoted words may change */

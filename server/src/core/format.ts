@@ -33,7 +33,7 @@ export interface FormatOptions {
 	width: number;
 }
 
-export const DEFAULT_OPTIONS: FormatOptions = { indent: 2, width: 100 };
+export const DEFAULT_OPTIONS: FormatOptions = { indent: 2, width: 80 };
 
 export interface Edit {
 	start: number;
@@ -609,11 +609,16 @@ class Indenter {
 		}
 		const closer = w === 'end' || w === 'then' || w === 'else' || w === 'elsif' || w === 'loop' || w === 'when';
 		if (this.andOrLine && !closer && !this.acceptsStatements(f)) return { indent: this.prevCode, rule: 'after-and-or' };
-		/* adjacent string literals, one per line, line up */
+		/*
+		 * a string literal continuing the one before it is placed as written,
+		 * moving only with the line before it
+		 */
 		const ps = this.prevSig(i);
-		if (t.kind === 'string' && this.toks[ps]?.kind === 'string' && this.startsLine(ps)) {
-			const r = this.result.get(this.lines.of(this.toks[ps].start));
-			if (r) return { indent: r.indent, rule: 'string-continuation' };
+		if (t.kind === 'string' && this.toks[ps]?.kind === 'string') {
+			const pl = this.lines.of(this.toks[ps].start);
+			const r = this.result.get(pl);
+			const shift = r ? r.indent - this.lines.lead(pl).length : 0;
+			return { indent: Math.max(0, this.lines.lead(this.lines.of(t.start)).length + shift), rule: 'string-continuation' };
 		}
 		switch (f.kind) {
 			case 'top': return { indent: 0, rule: 'statement' };
@@ -875,9 +880,12 @@ class Indenter {
  * A query already written over several lines (one of its clause keywords
  * starts a line), or on one line longer than the width, gets a clause per
  * line: FROM, JOIN, WHERE, GROUP BY, ORDER BY, HAVING, WINDOW, UNION,
- * RETURNING and ON CONFLICT each start a line, a SELECT after UNION [ALL]
- * joins its line, and the conditions of a WHERE or HAVING joined by AND / OR
- * go one per line.  A query on one line that fits is left alone.
+ * RETURNING and ON CONFLICT each start a line, and a SELECT after UNION
+ * [ALL] joins its line.  A query on one line that fits is left alone.
+ *
+ * The conditions of a WHERE or HAVING joined by AND / OR are either all on
+ * the keyword's line, if they are written that way and fit the width, or
+ * one per line: nothing in between.
  */
 
 const BREAK_CLAUSES = new Set(['from', 'where', 'group', 'order', 'having', 'window', 'union', 'intersect', 'except',
@@ -913,7 +921,7 @@ function breakPass(text: string, opt: FormatOptions): Edit[] {
 		});
 		const l0 = lineOf(q.first);
 		let rule: string;
-		if (breaks.some(startsLine)) rule = 'break-clause';
+		if (breaks.some(startsLine) || q.conds.some(c => startsLine(c.at))) rule = 'break-clause';
 		else if (l0 === lines.of(toks[end].end) && lines.end(l0) - lines.starts[l0] > opt.width && breaks.length) rule = 'break-long';
 		else continue;
 		for (const k of breaks) breakBefore(k, rule);
@@ -934,6 +942,13 @@ function breakPass(text: string, opt: FormatOptions): Edit[] {
 			byClause.get(c.clause)!.push(c.at);
 		}
 		for (const [w, conds] of byClause) {
+			/* the clause runs to the next clause keyword of the query, or its end */
+			const next = q.clauses.find(k => k > w);
+			let last = next !== undefined ? next - 1 : end;
+			while (last > w && toks[last].kind === 'comment') last--;
+			if (word(toks[last]) === undefined && toks[last].text === ';') last--;
+			const span = text.slice(toks[w].start, toks[last].end);
+			if (!span.includes('\n') && q.frame.base + span.length <= opt.width) continue;
 			const n = toks[w + 1];
 			if (n && n.kind !== 'comment' && lines.of(n.start) === lineOf(w)) edits.push({ start: toks[w].end, end: n.start, text: '\n', rule: 'break-conditions' });
 			for (const c of conds) breakBefore(c, 'break-conditions');
