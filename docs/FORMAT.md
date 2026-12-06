@@ -62,16 +62,26 @@ There is one style for now, with two-space indentation:
   of a WHERE or HAVING stay on its line if written that way and they fit;
   otherwise they go one per line, AND / OR leading. It's one style or the
   other, never a mix. Each subquery decides for itself.
+- **Long lines and function calls:** a line longer than the width breaks
+  its outermost function call that is whole on the line, after the `(` and
+  after each comma: arguments one per line, one level in, the `)` on the
+  last. An argument still too long breaks its own outermost call. A call
+  already split is left alone, and so is a query in parentheses (the query
+  rules apply). A one-argument call breaks only when it's the outermost and
+  its argument is more than a word.
 - **Split string literals** are left as written, moving only with the line
   before them.
 
-Not done yet: breaking long lines other than queries, and other styles.
+Not done yet: breaking long expressions other than queries and calls, and
+other styles.
 
 ## How it works
 
-`server/src/core/format.ts` runs six passes, each a list of edits tagged
-with the rule that made it: AND / OR placement, case, spacing, line breaks,
-indentation and trailing whitespace. Indentation follows a stack of open constructs
+`server/src/core/format.ts` runs seven passes, each a list of edits tagged
+with the rule that made it: AND / OR placement, case, spacing, line breaks
+in queries, wrapping long lines at function calls, indentation and trailing
+whitespace. Since a line break can change what fits, the result is
+formatted again until it settles. Indentation follows a stack of open constructs
 (statements, clauses, parentheses, CASE, PL/pgSQL blocks), driven by tokens
 rather than the parse tree, so unfinished code still formats. Keywords are
 told from identifiers with tree-sitter where it parses cleanly, and from

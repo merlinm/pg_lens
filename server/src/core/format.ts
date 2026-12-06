@@ -949,11 +949,125 @@ function breakPass(text: string, opt: FormatOptions): Edit[] {
 			while (last > w && toks[last].kind === 'comment') last--;
 			if (word(toks[last]) === undefined && toks[last].text === ';') last--;
 			const span = text.slice(toks[w].start, toks[last].end);
-			if (!span.includes('\n') && q.frame.base + span.length <= opt.width) continue;
+			/* what follows on the line counts too, unless it's the next clause (which moves) */
+			const rest = next !== undefined && lineOf(next) === lineOf(last) ? 0 : lines.end(lineOf(last)) - toks[last].end;
+			if (!span.includes('\n') && q.frame.base + span.length + rest <= opt.width) continue;
 			const n = toks[w + 1];
 			if (n && n.kind !== 'comment' && lines.of(n.start) === lineOf(w)) edits.push({ start: toks[w].end, end: n.start, text: '\n', rule: 'break-conditions' });
 			for (const c of conds) breakBefore(c, 'break-conditions');
 		}
+	}
+	return edits;
+}
+
+/* ---------------------------------------------------------------------------
+ * pass: long lines, by their function calls
+ *
+ * A line longer than the width (at the indentation it will get) breaks its
+ * outermost function call that is whole on the line: after the `(` and
+ * after each comma at its level, so the arguments go one per line, one
+ * level in, with the `)` on the last.  An argument line still too long
+ * breaks its own outermost call the same way.  A call already split, or
+ * with no arguments, is left alone; so are queries in parentheses (the
+ * query rules apply to those).  A call with one argument breaks only if it
+ * is the outermost one and the argument is more than one word.
+ */
+
+const NOT_CALLS = new Set(['exists', 'values', 'filter', 'over', 'key', 'if', 'elsif', 'while', 'return', 'raise',
+	'perform', 'query', 'execute']);
+
+function wrapPass(text: string, opt: FormatOptions): Edit[] {
+	const ind = new Indenter(text, opt);
+	ind.run();
+	const toks = ind.tokens;
+	const lines = new Lines(text);
+	const edits: Edit[] = [];
+	const lineOf = (k: number) => lines.of(toks[k].start);
+
+	/* matching parentheses */
+	const match = new Map<number, number>();
+	const open: number[] = [];
+	toks.forEach((t, k) => {
+		if (t.text === '(') open.push(k);
+		else if (t.text === ')' && open.length) match.set(open.pop()!, k);
+	});
+
+	/* a call: a name right before `(`, whole between from and to, with its commas */
+	const call = (p: number, outer: boolean): number[] | undefined => {
+		const n = toks[p - 1];
+		const c = match.get(p);
+		if (!n || c === undefined || n.end !== toks[p].start) return undefined;
+		if (n.kind !== 'word' && n.kind !== 'qident') return undefined;
+		if (n.kind === 'word' && (RESERVED.has(n.name!) && n.name !== 'left' && n.name !== 'right' || NOT_CALLS.has(n.name!))) return undefined;
+		if (QUERY_STARTS.has(word(toks[significantAt(toks, p, 1)]) ?? '')) return undefined;
+		const commas: number[] = [];
+		let depth = 0;
+		for (let k = p + 1; k < c; k++) {
+			const t = toks[k].text;
+			if (t === '(' || t === '[') depth++;
+			else if (t === ')' || t === ']') depth--;
+			else if (t === ',' && depth === 0) commas.push(k);
+		}
+		/* one argument: only the outermost call, and only if the argument is more than a word */
+		if (!commas.length && (!outer || c <= p + 2)) return undefined;
+		return commas;
+	};
+	const breakAfter = (k: number) => {
+		const n = toks[k + 1];
+		if (!n || n.kind === 'comment' || lines.of(n.start) !== lineOf(k)) return;
+		edits.push({ start: toks[k].end, end: n.start, text: '\n', rule: 'wrap-call' });
+	};
+
+	/*
+	 * break the outermost call in tokens from..to (one line) if a line of
+	 * col + the text from..to (plus tail characters after it) is too long
+	 */
+	const wrap = (from: number, to: number, col: number, tail: number, outer: boolean) => {
+		if (col + toks[to].end - toks[from].start + tail <= opt.width) return;
+		for (let p = from; p <= to; p++) {
+			if (toks[p].text !== '(') continue;
+			const c = match.get(p)!;
+			if (c === undefined || c > to) continue;
+			/* a query in parentheses has its own rules: skip over it */
+			if (QUERY_STARTS.has(word(toks[significantAt(toks, p, 1)]) ?? '')) { p = c; continue; }
+			const commas = call(p, outer);
+			if (!commas) continue;
+			breakAfter(p);
+			for (const k of commas) breakAfter(k);
+			/* each argument on its own line, one level in */
+			const inner = col + opt.indent;
+			const starts = [p + 1, ...commas.map(k => k + 1)];
+			starts.forEach((a, i) => {
+				const final = i + 1 === starts.length;
+				const stop = final ? c : commas[i];
+				/* after an argument: its comma, or for the last the `)` and the rest of the line */
+				const after = final ? toks[to].end - toks[c].start + tail : 1;
+				if (a < stop) wrap(a, stop - 1, inner, after, false);
+			});
+			return;
+		}
+	};
+
+	let k0 = 0;
+	for (let l = 0; l < lines.count; l++) {
+		const lead = lines.lead(l);
+		const s = lines.starts[l] + lead.length;
+		const e = lines.end(l);
+		while (k0 < toks.length && toks[k0].start < s) k0++;
+		if (s >= e) continue;
+		const indent = ind.result.get(l)?.indent ?? lead.length;
+		if (indent + e - s <= opt.width) continue;
+		/* the code tokens wholly on this line */
+		let from = -1, to = -1;
+		for (let k = k0; k < toks.length; k++) {
+			if (toks[k].end > e) break;
+			if (toks[k].role || toks[k].kind === 'comment') continue;
+			if (from < 0) from = k;
+			to = k;
+		}
+		if (from < 0) continue;
+		const rest = e - toks[to].end;
+		wrap(from, to, indent + (toks[from].start - s), rest, true);
 	}
 	return edits;
 }
@@ -1102,7 +1216,7 @@ export function changedLines(before: string, after: string): { line: number; bef
 	return out;
 }
 
-export function format(text: string, opt: FormatOptions = DEFAULT_OPTIONS): FormatResult {
+export function format(text: string, opt: FormatOptions = DEFAULT_OPTIONS, settle = true): FormatResult {
 	const passes: Pass[] = [];
 	let cur = text;
 	const run = (name: string, f: (s: string) => Edit[]) => {
@@ -1115,10 +1229,20 @@ export function format(text: string, opt: FormatOptions = DEFAULT_OPTIONS): Form
 		run('case', casePass);
 		run('spacing', spacingPass);
 		run('break', s => breakPass(s, opt));
+		run('wrap', s => wrapPass(s, opt));
 		run('indent', s => indentPass(s, opt));
 		run('trailing', trailingPass);
 	} catch (e) {
 		return { text, passes: [], error: `formatter failed: ${(e as Error).message}` };
+	}
+	/*
+	 * a line break can change what fits (a wrapped call inside a WHERE), so
+	 * format the result again until it settles: formatting is idempotent
+	 */
+	for (let i = 0; settle && i < 3; i++) {
+		const again = format(cur, opt, false);
+		if (again.error || again.text === cur) break;
+		cur = again.text;
 	}
 	const diff = equivalent(text, cur);
 	if (diff) return { text, passes, error: `refused, the result would change the code: ${diff}` };

@@ -206,8 +206,8 @@ END;
 $code$;`);
 
 	same('a parameter named like a type is not upper cased',
-		`CREATE FUNCTION f(name text, OUT date date) AS $$ BEGIN END; $$ LANGUAGE plpgsql;`,
-		`CREATE FUNCTION f(name TEXT, OUT date DATE) AS $$ BEGIN END; $$ LANGUAGE PLPGSQL;`);
+		`CREATE FUNCTION f(name text, OUT date date) AS $$ BEGIN END; $$ LANGUAGE sql;`,
+		`CREATE FUNCTION f(name TEXT, OUT date DATE) AS $$ BEGIN END; $$ LANGUAGE SQL;`);
 
 	same('a query already split: a clause per line, SELECT joins UNION ALL, conditions that fit stay on one line',
 		`SELECT
@@ -275,18 +275,38 @@ WHERE EXISTS (SELECT 1 FROM u WHERE u.a = t.a AND u.b = 1);`);
 	same('a short subquery in a long line is left alone: the query is measured, not the line',
 		`DO $$
 BEGIN
-  IF coalesce((SELECT split_part(version, '.', 1)::INT FROM widget_control), 1) < 2 THEN
+  IF (SELECT split_part(version, '.', 1)::INT FROM widget_control) < 2 AND widget_flag THEN
     RETURN;
   END IF;
 END;
 $$;`,
 		`DO $$
 BEGIN
-  IF coalesce((SELECT split_part(version, '.', 1)::INT FROM widget_control), 1) < 2 THEN
+  IF (SELECT split_part(version, '.', 1)::INT FROM widget_control) < 2 AND widget_flag THEN
     RETURN;
   END IF;
 END;
 $$;`);
+
+	same('a long line breaks its outermost call, one argument per line, then nested calls still too long',
+		`SELECT a FROM t WHERE x = widget_lookup(widget_identifier, coalesce(widget_description_text, 'none'), 7);`,
+		`SELECT a
+FROM t
+WHERE x = widget_lookup(
+  widget_identifier,
+  coalesce(widget_description_text, 'none'),
+  7);`);
+
+	same('a call with one argument breaks after its parenthesis before a call inside it',
+		`SELECT widget_pretty(coalesce(widget_processed_at, now()) - widget_consumed_at) AS widget_run_time;`,
+		`SELECT widget_pretty(
+  coalesce(widget_processed_at, now()) - widget_consumed_at) AS widget_run_time;`);
+
+	same('a long line with a call already split is left alone',
+		`SELECT widget_lookup(
+  widget_identifier, widget_description_text_that_is_long, widget_other_thing_also_long);`,
+		`SELECT widget_lookup(
+  widget_identifier, widget_description_text_that_is_long, widget_other_thing_also_long);`);
 
 	same('a query on one line too long for the width is split',
 		`SELECT widget_identifier, widget_description FROM widget_catalog WHERE widget_identifier > 100 AND active ORDER BY 1;`,
