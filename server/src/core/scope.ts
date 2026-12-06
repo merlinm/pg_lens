@@ -223,7 +223,7 @@ export class Scope {
 		if (rel) {
 			return {
 				name: alias ?? name, kind: rel.kind, columns: rel.columns, relation: rel, loc, source, target: rel.loc,
-				detail: `${rel.kind} ${rel.schema ? rel.schema + '.' : ''}${rel.name}`
+				detail: `${rel.importedFrom ? `foreign table (from ${rel.importedFrom})` : rel.kind} ${rel.schema ? rel.schema + '.' : ''}${rel.name}`
 					+ (rel.providers ? `, provided by ${rel.providers.map(p => p.schema ?? 'public').join(', ')}` : ''),
 			};
 		}

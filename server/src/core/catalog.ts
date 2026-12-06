@@ -6,7 +6,7 @@
  * from builtins.ts, standing in for pg_catalog.
  */
 
-import { Column, FileIndex, FunctionDef, Relation, qualified } from './model';
+import { Column, FileIndex, ForeignImport, FunctionDef, Relation, qualified } from './model';
 import { indexFile } from './indexer';
 import { BUILTIN_FUNCTIONS } from './builtins';
 
@@ -27,6 +27,9 @@ export class Catalog {
 	/* what each file defines, without positions: edits that move text but define nothing new don't count */
 	private signatures = new Map<string, string>();
 	private own = 0;
+	/* tables another project's catalog supplies (IMPORT FOREIGN SCHEMA), applied before the files */
+	private foreign: Relation[] = [];
+	private foreignSig = '';
 	viewResolver: ViewResolver | undefined;
 
 	/**
@@ -75,6 +78,21 @@ export class Catalog {
 
 	fileCount(): number { return this.files.size; }
 
+	/** every IMPORT FOREIGN SCHEMA in the catalog's files */
+	foreignImports(): ForeignImport[] {
+		return [...this.files.values()].flatMap(f => f.imports ?? []);
+	}
+
+	/** tables imported from other databases; a change bumps the generation */
+	setForeign(relations: Relation[]): void {
+		const sig = JSON.stringify(relations.map(r => [r.schema, r.name, r.columns.map(c => [c.name, c.type])]));
+		if (sig === this.foreignSig) return;
+		this.foreignSig = sig;
+		this.foreign = relations;
+		this.dirty = true;
+		this.own++;
+	}
+
 	private orderedFiles(): FileIndex[] {
 		const all = [...this.files.values()].sort((a, b) => a.uri.localeCompare(b.uri));
 		if (!this.order) return all;
@@ -88,6 +106,7 @@ export class Catalog {
 		this.functions.clear();
 		this.sets.clear();
 		const byQualified = new Map<string, Relation>();
+		for (const r of this.foreign) byQualified.set(qualified(r.schema ?? 'public', r.name), { ...r, columns: [...r.columns] });
 		for (const f of this.orderedFiles()) {
 			for (const r of f.relations) {
 				/* copy, so additions and lazy view columns don't touch the file index */

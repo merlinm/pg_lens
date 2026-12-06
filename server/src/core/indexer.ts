@@ -6,7 +6,7 @@
 import { identName, lex, significant, Token } from './lexer';
 import { split } from './splitter';
 import { parseFunctionHeader } from './plpgsql';
-import { Column, ColumnAddition, FileIndex, FunctionDef, Relation } from './model';
+import { Column, ColumnAddition, FileIndex, ForeignImport, FunctionDef, Relation } from './model';
 
 const TABLE_ELEMENT_KEYWORDS = new Set(['constraint', 'primary', 'unique', 'check', 'foreign', 'exclude', 'like']);
 const COLUMN_STOP = new Set(['not', 'null', 'default', 'primary', 'unique', 'check', 'references', 'constraint',
@@ -104,7 +104,53 @@ export function indexBody(uri: string, masked: string, start: number, end: numbe
 
 export function indexFile(uri: string, doc: string): FileIndex {
 	const { statements, masked } = split(doc);
-	return indexStatements(uri, masked, statements.map(st => ({ tokens: st.tokens, end: st.end })));
+	const index = indexStatements(uri, masked, statements.map(st => ({ tokens: st.tokens, end: st.end })));
+	const imports = foreignImports(doc);
+	if (imports.length) index.imports = imports;
+	return index;
+}
+
+/**
+ * The text of a file with string literals opened up: each literal becomes
+ * its contents, adjacent literals join (as PostgreSQL joins them across a
+ * newline), and dollar-quoted bodies are read the same way, recursively.
+ * Dynamic SQL is written as strings, so this is where its statements are.
+ */
+function flatText(text: string, psql: boolean): string {
+	const out: string[] = [];
+	for (const t of lex(text, 0, psql)) {
+		if (t.kind === 'comment') continue;
+		if (t.kind === 'dollar') out.push(flatText(text.slice(t.bodyStart!, t.bodyEnd!), false));
+		else if (t.kind === 'string') {
+			const q = t.text.indexOf("'");
+			out.push(t.text.slice(q + 1, t.text.endsWith("'") ? -1 : undefined).replace(/''/g, "'").replace(/\\(.)/g, '$1'));
+		} else out.push(t.text);
+	}
+	return out.join(' ');
+}
+
+const IDENT_RE = '("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)';
+const IMPORT_RE = new RegExp(
+	`\\bimport\\s+foreign\\s+schema\\s+${IDENT_RE}\\s+(?:(limit\\s+to|except)\\s*\\(([^)]*)\\)\\s*)?`
+	+ `from\\s+server\\s+${IDENT_RE}\\s+into\\s+${IDENT_RE}`, 'gi');
+
+function unquote(name: string): string {
+	return name.startsWith('"') ? name.slice(1, -1).replace(/""/g, '"') : name.toLowerCase();
+}
+
+export function foreignImports(doc: string): ForeignImport[] {
+	if (!/import/i.test(doc)) return [];
+	const flat = flatText(doc, true);
+	const out: ForeignImport[] = [];
+	for (const m of flat.matchAll(IMPORT_RE)) {
+		const list = m[3]?.split(',').map(x => x.trim()).filter(Boolean).map(unquote);
+		const mode = m[2]?.toLowerCase().replace(/\s+/g, ' ');
+		out.push({
+			remoteSchema: unquote(m[1]), server: unquote(m[4]), into: unquote(m[5]),
+			limitTo: mode === 'limit to' ? list : undefined, except: mode === 'except' ? list : undefined,
+		});
+	}
+	return out;
 }
 
 function indexStatements(uri: string, masked: string, initial: { tokens: Token[]; end: number }[]): FileIndex {

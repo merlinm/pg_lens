@@ -382,7 +382,8 @@ export class Features {
 
 	private relationInfo(r: Relation): string {
 		const by = r.providers ? `  \nprovided by ${r.providers.map(p => p.schema ?? 'public').join(', ')}` : '';
-		return `${r.kind} ${r.schema ? r.schema + '.' : ''}${r.name}${by}  \n${commonFirst(r.columns, r).map(c => c.name).join(', ')}`;
+		const kind = r.importedFrom ? `foreign table (from ${r.importedFrom})` : r.kind;
+		return `${kind} ${r.schema ? r.schema + '.' : ''}${r.name}${by}  \n${commonFirst(r.columns, r).map(c => c.name).join(', ')}`;
 	}
 
 	private columnAnswer(owner: string, c: Column, b: { detail: string; relation?: Relation }) {

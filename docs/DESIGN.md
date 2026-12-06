@@ -105,6 +105,15 @@ shape. Then:
   processor`.
 - **Changing a manifest or `.pglens.json` re-indexes everything**, where the
   editor reports file changes.
+- **Foreign tables cross projects.** `IMPORT FOREIGN SCHEMA remote [LIMIT TO
+  | EXCEPT (...)] FROM SERVER s INTO local` brings the named tables of the
+  project called `s` (or the one `servers` maps it to) into this project's
+  catalog, with their columns and their definitions' locations, so go to
+  definition lands in the other database's files. Statements are found in
+  code and inside string literals, adjacent literals joined, since dynamic
+  SQL is where they usually are; a statement built from variables can't be
+  read, and `imports` in the configuration covers it. An import is redone
+  only when the project it reads from defines something new.
 
 ## Scope
 

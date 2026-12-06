@@ -15,11 +15,24 @@
 import * as path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { Catalog } from './catalog';
+import { ForeignImport, Relation } from './model';
 import { Features } from './features';
 
 export interface WorkspaceConfig {
 	/** manifest paths or patterns (a * in the last part), relative to the workspace root */
 	manifests?: string[];
+	/**
+	 * Foreign servers, by the project each reaches, where the names differ
+	 * (IMPORT FOREIGN SCHEMA ... FROM SERVER s: by default, the project named s).
+	 */
+	servers?: Record<string, string>;
+	/**
+	 * Tables a project gets from another where no IMPORT FOREIGN SCHEMA says
+	 * so (built from variables, or done outside the code): for each project,
+	 * the projects it imports from and the tables, as "name", "schema.name"
+	 * or "schema.*".
+	 */
+	imports?: Record<string, Record<string, string[]>>;
 }
 
 export interface FileSystem {
@@ -58,6 +71,9 @@ export class Workspace {
 	projects: Project[] = [];
 	private manifests = new Set<string>();
 	private overlays = new Map<string, { catalog: Catalog; features: Features; project?: Project }>();
+	private config: WorkspaceConfig = {};
+	/* the generations of the projects each project imports from, as of its last import */
+	private importedAt = new Map<string, string>();
 
 	constructor(private fs: FileSystem) {}
 
@@ -71,6 +87,8 @@ export class Workspace {
 		this.projects = [];
 		this.manifests.clear();
 		this.overlays.clear();
+		this.importedAt.clear();
+		this.config = config;
 		const text = (uri: string) => open(uri) ?? this.fs.read(toPath(uri));
 
 		for (const root of roots) {
@@ -84,7 +102,7 @@ export class Workspace {
 				for (const m of found) this.addManifest(root, m, text);
 			}
 		}
-		if (this.projects.length) return;
+		if (this.projects.length) { this.resolveImports(); return; }
 
 		/* whole-workspace mode */
 		const p = new Project('workspace', undefined, []);
@@ -162,11 +180,63 @@ export class Workspace {
 	update(uri: string, text: string): void {
 		for (const p of this.projectsOf(uri)) p.catalog.update(uri, text);
 		this.overlays.get(uri)?.catalog.update(uri, text);
+		this.resolveImports();
 	}
 
 	remove(uri: string): void {
 		for (const p of this.projectsOf(uri)) p.catalog.remove(uri);
 		this.overlays.delete(uri);
+		this.resolveImports();
+	}
+
+	/** the project a foreign server reaches */
+	private serverProject(server: string): Project | undefined {
+		const name = this.config.servers?.[server] ?? server;
+		return this.projects.find(p => p.name === name);
+	}
+
+	/**
+	 * Foreign tables: what each project imports from another, from its IMPORT
+	 * FOREIGN SCHEMA statements and the configuration.  Redone for a project
+	 * only when one it imports from defines something new.
+	 */
+	private resolveImports(): void {
+		if (this.projects.length < 2) return;
+		for (const p of this.projects) {
+			const wanted: { from: Project; imp: ForeignImport }[] = [];
+			for (const imp of p.catalog.foreignImports()) {
+				const from = this.serverProject(imp.server);
+				if (from && from !== p) wanted.push({ from, imp });
+			}
+			for (const [source, tables] of Object.entries(this.config.imports?.[p.name] ?? {})) {
+				const from = this.projects.find(x => x.name === source);
+				if (!from || from === p) continue;
+				const bySchema = new Map<string, string[] | undefined>();
+				for (const t of tables) {
+					const [schema, name] = t.includes('.') ? t.split('.', 2) : ['public', t];
+					if (name === '*') bySchema.set(schema, undefined);
+					else if (!bySchema.has(schema) || bySchema.get(schema)) bySchema.set(schema, [...(bySchema.get(schema) ?? []), name]);
+				}
+				for (const [schema, limitTo] of bySchema) wanted.push({ from, imp: { remoteSchema: schema, limitTo, server: source, into: schema } });
+			}
+			const key = wanted.map(w => `${w.from.name}:${w.from.catalog.generation}:${JSON.stringify(w.imp)}`).join('|');
+			if (this.importedAt.get(p.name) === key) continue;
+			this.importedAt.set(p.name, key);
+			const out: Relation[] = [];
+			for (const { from, imp } of wanted) {
+				const names = imp.limitTo ?? from.catalog.allRelations(imp.remoteSchema)
+					.filter(r => r.kind !== 'type' && !imp.except?.includes(r.name)).map(r => r.name);
+				for (const name of names) {
+					const r = from.catalog.relation(name, imp.remoteSchema);
+					if (!r || r.kind === 'type' || r.providers) continue;
+					out.push({
+						schema: imp.into === 'public' ? undefined : imp.into, name: r.name, kind: 'table',
+						columns: r.columns.map(c => ({ ...c })), loc: r.loc, importedFrom: imp.server,
+					});
+				}
+			}
+			p.catalog.setForeign(out);
+		}
 	}
 
 	closeScratch(uri: string): void {

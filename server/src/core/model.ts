@@ -38,6 +38,8 @@ export interface Relation {
 	 * time).  The relation is their union; each column says who provides it.
 	 */
 	providers?: Relation[];
+	/** a foreign table brought in by IMPORT FOREIGN SCHEMA: the server it came through */
+	importedFrom?: string;
 	/** a type that isn't a composite: it has no columns */
 	typeKind?: 'enum' | 'domain' | 'range' | 'base';
 }
@@ -74,11 +76,26 @@ export interface ColumnAddition {
 	column: Column;
 }
 
+/**
+ * IMPORT FOREIGN SCHEMA remote [LIMIT TO (...) | EXCEPT (...)] FROM SERVER s
+ * INTO local: tables of another database, made local.  Found in code and in
+ * the strings dynamic SQL is built from.
+ */
+export interface ForeignImport {
+	remoteSchema: string;
+	/** LIMIT TO: only these; EXCEPT: all but these; neither: all */
+	limitTo?: string[];
+	except?: string[];
+	server: string;
+	into: string;
+}
+
 export interface FileIndex {
 	uri: string;
 	relations: Relation[];
 	functions: FunctionDef[];
 	additions: ColumnAddition[];
+	imports?: ForeignImport[];
 }
 
 export function qualified(schema: string | undefined, name: string): string {

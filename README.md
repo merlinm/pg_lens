@@ -119,6 +119,22 @@ in several (a shared library) is in each of them. A `.sql` file no manifest
 lists is treated as scratch work: it sees the project whose files sit
 nearest to it, and its own definitions never leak into that project.
 
+**Foreign tables.** A project that imports another's tables with
+`IMPORT FOREIGN SCHEMA ... FROM SERVER s` gets them, with their real columns,
+from the project named `s`. PG Lens reads these statements in code and in
+the string literals dynamic SQL is built from. Where a server's name isn't
+the project's, map it with `servers`. Where no readable statement exists
+(the statement is built from variables, or the import is done outside the
+code), list the tables with `imports`:
+
+```json
+{
+  "manifests": ["etc/*.files.conf"],
+  "servers": { "orders_link": "orders" },
+  "imports": { "billing": { "orders": ["customer", "sales.*"] } }
+}
+```
+
 The same object can be passed as the server's **initialization options**
 instead, if you'd rather not add a file to the repository; `.pglens.json`
 takes precedence. Each editor's section of [docs/EDITORS.md](docs/EDITORS.md)
@@ -127,6 +143,8 @@ shows where. In VS Code, use the `pgLens.manifests` setting.
 | Where | Setting | Meaning |
 | --- | --- | --- |
 | `.pglens.json` or initialization options | `manifests` | Manifest paths or patterns, relative to the workspace root. |
+| `.pglens.json` or initialization options | `servers` | Foreign server name → the project it reaches, where they differ. |
+| `.pglens.json` or initialization options | `imports` | Project → { source project → tables (`name`, `schema.name`, `schema.*`) } it imports where no statement says so. |
 | VS Code | `pgLens.manifests` | The same, from VS Code settings. |
 | VS Code | `pgLens.nodePath` | The node that runs the server: the one that ran `npm install`. |
 
