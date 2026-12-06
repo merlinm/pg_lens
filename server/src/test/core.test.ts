@@ -553,6 +553,23 @@ SELECT r.label FROM app.remote r;`;
 			'index: columns, expressions, INCLUDE and WHERE are the table\'s columns', JSON.stringify(got));
 	}
 
+	{
+		/* CALL, and a table as a variable's or argument's type */
+		const text = `CREATE PROCEDURE app.p(_a app.account) AS $$
+DECLARE
+  r app.payment;
+BEGIN
+  CALL app.p(_a);
+END $$ LANGUAGE plpgsql;`;
+		const local = new Catalog(catalog);
+		local.update('file:///call.sql', text);
+		const toks = new Features(local).semanticTokens(new DocumentModel('file:///call.sql', text));
+		const kinds = toks.map(t => text.slice(t.start, t.end) + ':' + t.type);
+		const want = ['app:namespace', 'p:function', '_a:parameter', 'app:namespace', 'account:class', 'r:variable', 'app:namespace', 'payment:class',
+			'app:namespace', 'p:function', '_a:parameter'];
+		report(JSON.stringify(kinds) === JSON.stringify(want), 'CALL, and tables as variable and argument types', JSON.stringify(kinds));
+	}
+
 	console.log(`${pass} of ${pass + fail} passed`);
 	process.exit(fail ? 1 : 0);
 }

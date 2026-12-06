@@ -506,6 +506,9 @@ export class Features {
 		/* a definition's name, which may be schema-qualified */
 		const named = (loc: Loc | undefined, type: TokenType, extra: Partial<SemanticToken> = {}) => {
 			if (!loc || loc.uri !== model.uri) return;
+			/* schema.name where the location covers only the name */
+			const before = /([A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")+")\s*\.\s*$/.exec(source.slice(Math.max(0, loc.start - 80), loc.start));
+			if (before) put(loc.start - before[0].length, loc.start - before[0].length + before[1].length, 'namespace');
 			const t = source.slice(loc.start, loc.end);
 			const dot = /^([A-Za-z_]\w*)\s*\.\s*/.exec(t);
 			if (dot) {
@@ -679,6 +682,11 @@ export class Features {
 			if (t === undefined) typeOf.set(key, t = this.catalog.relation(name, schema)?.kind === 'type');
 			return t;
 		};
+		/* a table or view as a type (a row variable, a row argument): only right after a declared name */
+		const isRowType = (name: string, schema?: string) => {
+			const r = this.catalog.relation(name, schema);
+			return !!r && r.kind !== 'type' && !r.providers;
+		};
 		const scan = (start: number, end: number) => {
 			const toks = significant(lex(model.split.masked.slice(start, end), start, false));
 			for (let k = 0; k < toks.length; k++) {
@@ -686,17 +694,22 @@ export class Features {
 				if (t.kind === 'dollar' && t.bodyStart !== undefined) { scan(t.bodyStart, t.bodyEnd!); continue; }
 				if (t.kind !== 'word' && t.kind !== 'qident') continue;
 				if (toks[k - 1]?.text === '.') continue;
+				const prev = toks[k - 1] ? out.get(toks[k - 1].start) : undefined;
+				const afterDecl = !!prev?.declaration && (prev.type === 'variable' || prev.type === 'parameter' || prev.type === 'property');
 				const name = identName(t)!;
 				const next = toks[k + 1];
 				if (next?.text === '.' && toks[k + 2] && (toks[k + 2].kind === 'word' || toks[k + 2].kind === 'qident')) {
 					const inner = toks[k + 2];
-					if (isType(identName(inner)!, name)) {
+					const iname = identName(inner)!;
+					const kind: TokenType | undefined = isType(iname, name) ? 'type' : afterDecl && isRowType(iname, name) ? 'class' : undefined;
+					if (kind) {
 						put(t.start, t.end, 'namespace', {}, false);
-						put(inner.start, inner.end, 'type', {}, false);
+						put(inner.start, inner.end, kind, {}, false);
 					}
 					continue;
 				}
 				if (isType(name)) put(t.start, t.end, 'type', {}, false);
+				else if (afterDecl && isRowType(name)) put(t.start, t.end, 'class', {}, false);
 			}
 		};
 		scan(0, model.split.masked.length);
