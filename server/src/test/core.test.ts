@@ -554,6 +554,31 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* (v).col.field: a row variable, its composite column, that type's field */
+		const text = `CREATE TYPE app.widget_args_t AS (flow_args JSONB, node TEXT);
+CREATE TABLE app.widget_tracker (task_id INT, args app.widget_args_t);
+CREATE PROCEDURE app.widget_check() AS $$
+DECLARE
+  w app.widget_tracker;
+BEGIN
+  SELECT INTO w * FROM app.widget_tracker;
+  PERFORM 1 WHERE (w).args.flow_args->>'x' = 'y';
+END;
+$$ LANGUAGE plpgsql;`;
+		const local = new Catalog(catalog);
+		local.update('file:///rowvar.sql', text);
+		const f = new Features(local);
+		const model = new DocumentModel('file:///rowvar.sql', text);
+		const toks = f.semanticTokens(model);
+		const at = (needle: string) => toks.find(t => t.start === text.indexOf(needle))?.type ?? 'none';
+		const got = ['args.flow_args', 'flow_args->>'].map(n => `${n}:${at(n)}`);
+		report(JSON.stringify(got) === JSON.stringify(['args.flow_args:property', 'flow_args->>:property']),
+			'(row variable).column.field: the column and the field are coloured', JSON.stringify(got));
+		const r = f.resolve(model, text.indexOf('flow_args->>') + 1);
+		report(!!r && r.info.startsWith('field flow_args'), '(row variable).column.field: hover finds the field', JSON.stringify(r));
+	}
+
+	{
 		/* a whole-row alias passed to a function, and a table as RETURNS [SETOF] */
 		const text = `CREATE TABLE app.widget_row (wid INT);
 CREATE FUNCTION app.widget_fn(r app.widget_row) RETURNS INT AS $$ SELECT 1 $$ LANGUAGE sql;

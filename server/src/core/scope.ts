@@ -113,7 +113,12 @@ export class Scope {
 	private scopeMemo = new Map<string, Binding[]>();
 
 	/** `local`: tables created earlier in the same function, which shadow the catalog */
-	constructor(private catalog: Catalog, private pf: ParsedFragment, private local?: Map<string, Relation>) {}
+	/**
+	 * variables: the columns of a PL/pgSQL row or record variable, by name,
+	 * for (v).field
+	 */
+	constructor(private catalog: Catalog, private pf: ParsedFragment, private local?: Map<string, Relation>,
+		private variableColumns?: (name: string) => Column[] | undefined) {}
 
 	/** a relation by name: a table created earlier in the function, or the catalog's (columns resolved) */
 	lookup(name: string, schema?: string): Relation | undefined {
@@ -415,6 +420,10 @@ export class Scope {
 				const q = identText(ref ? field(ref, 'name') : null);
 				const bindings = this.bindingsAt(e);
 				const owner = q ? bindings.find(b => b.name === q) : bindings.find(b => b.columns.some(c => c.name === name));
+				/* (v): a row variable's own columns */
+				if (!q && !owner && name) return this.variableColumns?.(name);
+				/* v.col: a composite column of a row variable */
+				if (q && !owner && name) return this.catalog.typeColumns(this.variableColumns?.(q)?.find(c => c.name === name)?.type);
 				return this.catalog.typeColumns(owner?.columns.find(c => c.name === name)?.type);
 			}
 			case 'field_selection': {

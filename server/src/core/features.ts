@@ -179,6 +179,15 @@ export class Features {
 		return false;
 	}
 
+	/** a scope's view of the variables in reach: a variable's columns by name */
+	private variableColumns(model: DocumentModel, ctx: Context, offset: number): ((name: string) => Column[] | undefined) | undefined {
+		if (!ctx.vars.length) return undefined;
+		return name => {
+			const v = ctx.vars.find(x => x.name === name);
+			return v ? this.varColumns(model, v, ctx, offset) : undefined;
+		};
+	}
+
 	private varColumns(model: DocumentModel, v: PlVar, ctx?: Context, offset?: number): Column[] {
 		let query = v.query;
 		/* a record filled by SELECT ... INTO r: that query's columns */
@@ -202,7 +211,7 @@ export class Features {
 	private parsed(model: DocumentModel, ctx: Context, cursor?: { wordStart: number; offset: number }) {
 		if (!ctx.fragment) return undefined;
 		const pf = new ParsedFragment(model.uri, model.split.masked, ctx.fragment, cursor);
-		return { pf, scope: new Scope(this.catalog, pf, this.localTables(model, ctx)) };
+		return { pf, scope: new Scope(this.catalog, pf, this.localTables(model, ctx), this.variableColumns(model, ctx, ctx.fragment.start)) };
 	}
 
 	/** temp tables (and others) created earlier in the routine the fragment is in */
@@ -578,7 +587,13 @@ export class Features {
 			const ctx: Context = { fragment, vars: [], routine };
 			const local = this.localTables(model, ctx);
 			const pf = new ParsedFragment(model.uri, model.split.masked, fragment);
-			const scope = new Scope(this.catalog, pf, local);
+			/* the variables in reach, looked up only when (v).field needs them */
+			let vctx: Context | undefined;
+			const scope = new Scope(this.catalog, pf, local, routine ? name => {
+				vctx ??= model.contextAt(fragment.start);
+				const v = vctx.vars.find(x => x.name === name);
+				return v ? this.varColumns(model, v, vctx, fragment.start) : undefined;
+			} : undefined);
 			const span = (n: Node | null | undefined, type: TokenType, extra: Partial<SemanticToken> = {}, override = true) => {
 				if (!n) return;
 				const l = pf.loc(n);
