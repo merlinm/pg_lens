@@ -272,6 +272,22 @@ FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.a = t.a AND u.b = 1);`,
 FROM t
 WHERE EXISTS (SELECT 1 FROM u WHERE u.a = t.a AND u.b = 1);`);
 
+	same('a short subquery in a long line is left alone: the query is measured, not the line',
+		`DO $$
+BEGIN
+  IF coalesce((SELECT split_part(version, '.', 1)::INT FROM widget_control), 1) < 2 THEN
+    RETURN;
+  END IF;
+END;
+$$;`,
+		`DO $$
+BEGIN
+  IF coalesce((SELECT split_part(version, '.', 1)::INT FROM widget_control), 1) < 2 THEN
+    RETURN;
+  END IF;
+END;
+$$;`);
+
 	same('a query on one line too long for the width is split',
 		`SELECT widget_identifier, widget_description FROM widget_catalog WHERE widget_identifier > 100 AND active ORDER BY 1;`,
 		`SELECT widget_identifier, widget_description

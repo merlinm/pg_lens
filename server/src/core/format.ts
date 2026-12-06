@@ -878,7 +878,7 @@ class Indenter {
  * pass: line breaks in queries
  *
  * A query already written over several lines (one of its clause keywords
- * starts a line), or on one line longer than the width, gets a clause per
+ * starts a line), or on one line and itself longer than the width, gets a clause per
  * line: FROM, JOIN, WHERE, GROUP BY, ORDER BY, HAVING, WINDOW, UNION,
  * RETURNING and ON CONFLICT each start a line, and a SELECT after UNION
  * [ALL] joins its line.  A query on one line that fits is left alone.
@@ -922,7 +922,8 @@ function breakPass(text: string, opt: FormatOptions): Edit[] {
 		const l0 = lineOf(q.first);
 		let rule: string;
 		if (breaks.some(startsLine) || q.conds.some(c => startsLine(c.at))) rule = 'break-clause';
-		else if (l0 === lines.of(toks[end].end) && lines.end(l0) - lines.starts[l0] > opt.width && breaks.length) rule = 'break-long';
+		else if (l0 === lines.of(toks[end].end) && breaks.length
+			&& (startsLine(q.first) ? q.frame.base : 0) + toks[end].end - toks[q.first].start > opt.width) rule = 'break-long';
 		else continue;
 		for (const k of breaks) breakBefore(k, rule);
 		/* UNION ALL SELECT */
