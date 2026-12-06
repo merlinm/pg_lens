@@ -101,6 +101,16 @@ const QUERY_TYPES = new Set(['statement', 'subquery', 'create_query', 'set_opera
 
 export class Scope {
 	private active = new Set<number>();
+	/*
+	 * Bindings and query columns, by node: the tree doesn't change during a
+	 * Scope's life, and working out a subquery's or CTE's columns again for
+	 * every name that sees it is most of the cost on large statements.
+	 */
+	private bindingMemo = new Map<string, Binding | undefined>();
+	private columnMemo = new Map<string, Column[]>();
+	private cteMemo = new Map<number, Ctes>();
+	private kidsMemo = new Map<number, { kids: Node[]; selects: number[] }>();
+	private scopeMemo = new Map<string, Binding[]>();
 
 	/** `local`: tables created earlier in the same function, which shadow the catalog */
 	constructor(private catalog: Catalog, private pf: ParsedFragment, private local?: Map<string, Relation>) {}
@@ -122,14 +132,20 @@ export class Scope {
 
 	/** CTEs visible at a node: from every enclosing statement, inner first */
 	ctesAt(n: Node): Ctes {
-		const chain = [n, ...ancestors(n)].reverse();
-		const out: Ctes = new Map();
-		for (const a of chain) {
-			for (const cte of childrenOfType(a, 'cte')) {
+		const memo = this.cteMemo.get(n.id);
+		if (memo) return memo;
+		const parent = n.parent;
+		const own = childrenOfType(n, 'cte');
+		const outer = parent ? this.ctesAt(parent) : new Map<string, Node>();
+		let out = outer;
+		if (own.length) {
+			out = new Map(outer);
+			for (const cte of own) {
 				const name = identText(cte.namedChildren[0]);
 				if (name) out.set(name, cte);
 			}
 		}
+		this.cteMemo.set(n.id, out);
 		return out;
 	}
 
@@ -145,14 +161,23 @@ export class Scope {
 	 * several SELECTs (UNION etc.), each SELECT and what follows it.
 	 */
 	private segment(a: Node, child: Node | undefined): Node[] {
-		const kids = a.namedChildren;
-		const selects = kids.map((k, i) => (k.type === 'select' ? i : -1)).filter(i => i >= 0);
-		if (selects.length < 2) return kids;
-		const idx = child ? kids.findIndex(k => k.id === child.id) : 0;
+		return this.segmentOf(a, child).nodes;
+	}
+
+	private segmentOf(a: Node, child: Node | undefined): { nodes: Node[]; start: number } {
+		let k = this.kidsMemo.get(a.id);
+		if (!k) {
+			const kids = a.namedChildren;
+			k = { kids, selects: kids.map((x, i) => (x.type === 'select' ? i : -1)).filter(i => i >= 0) };
+			this.kidsMemo.set(a.id, k);
+		}
+		const { kids, selects } = k;
+		if (selects.length < 2) return { nodes: kids, start: 0 };
+		const idx = child ? kids.findIndex(x => x.id === child.id) : 0;
 		let start = 0;
 		for (const s of selects) if (s <= idx) start = s;
 		const next = selects.find(s => s > start) ?? kids.length;
-		return kids.slice(start, next);
+		return { nodes: kids.slice(start, next), start };
 	}
 
 	private bindingsIn(parent: Node, nodes: Node[], ctes: Ctes): Binding[] {
@@ -214,6 +239,14 @@ export class Scope {
 	}
 
 	private relationBinding(rel: Node, ctes: Ctes): Binding | undefined {
+		const key = `${rel.id}:${ctes.size}`;
+		if (this.bindingMemo.has(key)) return this.bindingMemo.get(key);
+		const b = this.relationBinding1(rel, ctes);
+		if (!this.active.size) this.bindingMemo.set(key, b);
+		return b;
+	}
+
+	private relationBinding1(rel: Node, ctes: Ctes): Binding | undefined {
 		const b = this.relationBinding0(rel, ctes);
 		/* AS alias(a, b, ...): the column list names (or renames) the columns */
 		const list = firstChildOfType(rel, 'list');
@@ -254,7 +287,17 @@ export class Scope {
 
 	/** columns a query produces */
 	outputColumns(q: Node, ctes: Ctes): Column[] {
+		const key = `${q.id}:${ctes.size}`;
+		const memo = this.columnMemo.get(key);
+		if (memo) return memo;
 		if (this.active.has(q.id)) return [];
+		const cols = this.outputColumns0(q, ctes);
+		/* not while a recursive CTE is being worked out: its answer is partial */
+		if (!this.active.size) this.columnMemo.set(key, cols);
+		return cols;
+	}
+
+	private outputColumns0(q: Node, ctes: Ctes): Column[] {
 		this.active.add(q.id);
 		try {
 			const local: Ctes = new Map(ctes);
@@ -312,7 +355,16 @@ export class Scope {
 		let child: Node = n;
 		for (const a of ancestors(n)) {
 			/* a CTE body doesn't see the FROM of the statement it belongs to */
-			if (child.type !== 'cte') out.push(...this.bindingsIn(a, this.segment(a, child), ctes));
+			if (child.type !== 'cte') {
+				const seg = this.segmentOf(a, child);
+				const key = `${a.id}:${seg.start}:${ctes.size}`;
+				let found = this.scopeMemo.get(key);
+				if (!found) {
+					found = this.bindingsIn(a, seg.nodes, ctes);
+					if (!this.active.size) this.scopeMemo.set(key, found);
+				}
+				out.push(...found);
+			}
 			child = a;
 		}
 		const seen = new Set<string>();

@@ -77,6 +77,23 @@ const NOT_CALLS = new Set(['in', 'values', 'exists', 'any', 'all', 'some', 'arra
 	'returning', 'by', 'with', 'is', 'like', 'ilike', 'between', 'distinct', 'lateral', 'row', 'set', 'conflict', 'do',
 	'check', 'unique', 'key', 'references', 'if', 'elsif', 'while', 'return', 'raise', 'perform', 'execute', 'cast']);
 
+/** a name, classified by what it resolves to */
+export type TokenType = 'namespace' | 'class' | 'function' | 'property' | 'parameter' | 'variable';
+export const TOKEN_TYPES: TokenType[] = ['namespace', 'class', 'function', 'property', 'parameter', 'variable'];
+export const TOKEN_MODIFIERS = ['declaration', 'defaultLibrary'] as const;
+
+export interface SemanticToken {
+	start: number;
+	end: number;
+	type: TokenType;
+	/** where it's defined */
+	declaration?: boolean;
+	/** built in (pg_catalog), not from the workspace */
+	builtin?: boolean;
+}
+
+const IDENT = /^(?:[A-Za-z_][A-Za-z0-9_$]*|"(?:[^"]|"")+")$/;
+
 export interface Diagnostic {
 	start: number;
 	end: number;
@@ -450,6 +467,172 @@ export class Features {
 		const f = this.catalog.functionsNamed(name)[0];
 		if (f) return { loc: f.loc, info: this.signature(f) };
 		return undefined;
+	}
+
+	/* --- semantic tokens -------------------------------------------------- */
+
+	/**
+	 * Names coloured by what they resolve to: schemas, relations (tables,
+	 * views, CTEs and the aliases that name them), columns, functions, and
+	 * PL/pgSQL parameters and variables.  A name that resolves to nothing
+	 * gets no token, so the editor's own syntax colouring shows through:
+	 * an uncoloured name is one PG Lens doesn't know.
+	 */
+	semanticTokens(model: DocumentModel): SemanticToken[] {
+		const source = model.text;
+		const out = new Map<number, SemanticToken>();
+		const put = (start: number, end: number, type: TokenType, extra: Partial<SemanticToken> = {}, override = true) => {
+			const had = out.get(start);
+			/* a definition stays one */
+			if (end <= start || (had && (!override || had.declaration))) return;
+			if (!IDENT.test(source.slice(start, end))) return;
+			out.set(start, { start, end, type, ...extra });
+		};
+		/* a definition's name, which may be schema-qualified */
+		const named = (loc: Loc | undefined, type: TokenType, extra: Partial<SemanticToken> = {}) => {
+			if (!loc || loc.uri !== model.uri) return;
+			const t = source.slice(loc.start, loc.end);
+			const dot = /^([A-Za-z_]\w*)\s*\.\s*/.exec(t);
+			if (dot) {
+				put(loc.start, loc.start + dot[1].length, 'namespace');
+				put(loc.start + dot[0].length, loc.end, type, extra);
+			} else put(loc.start, loc.end, type, extra);
+		};
+		const schemas = new Set(this.catalog.schemas());
+		const isBuiltin = (f: FunctionDef | undefined) => !!f && f.loc.uri.startsWith('builtin:');
+
+		/* what this file defines */
+		for (const r of this.catalog.relationsIn(model.uri)) {
+			named(r.loc, 'class', { declaration: true });
+			for (const c of r.columns) named(c.loc, 'property', { declaration: true });
+		}
+		for (const f of this.catalog.allFunctions()) {
+			if (f.loc.uri !== model.uri) continue;
+			named(f.loc, 'function', { declaration: true });
+			for (const a of f.args) named(a.loc, 'parameter', { declaration: true });
+		}
+
+		/* PL/pgSQL parameters and variables, wherever they're used in a body; inner routines last, so they win */
+		const routines = [...model.routines].sort((a, b) => (b.def.body!.end - b.def.body!.start) - (a.def.body!.end - a.def.body!.start));
+		for (const r of routines) {
+			const vars = model.variables(r);
+			if (!vars.length) continue;
+			const byName = new Map<string, PlVar[]>();
+			for (const v of vars) byName.set(v.name, [...(byName.get(v.name) ?? []), v]);
+			const b = r.def.body!;
+			const toks = significant(lex(model.split.masked.slice(b.start, b.end), b.start, false));
+			for (let k = 0; k < toks.length; k++) {
+				const t = toks[k];
+				if (t.kind !== 'word' && t.kind !== 'qident') continue;
+				const prev = toks[k - 1];
+				if (prev?.text === '.') {
+					/* record.field */
+					const owner = identName(toks[k - 2]);
+					if (owner && byName.get(owner)?.some(v => v.visible.start <= t.start && t.start <= v.visible.end)) put(t.start, t.end, 'property');
+					continue;
+				}
+				const name = identName(t);
+				const v = name ? byName.get(name)?.filter(x => x.loc.start === t.start || (x.visible.start <= t.start && t.start <= x.visible.end))
+					.sort((x, y) => y.visible.start - x.visible.start)[0] : undefined;
+				if (!v) continue;
+				put(t.start, t.end, v.kind === 'param' ? 'parameter' : 'variable', { declaration: v.loc.start === t.start });
+			}
+		}
+
+		/* SQL: what each name resolves to in its statement */
+		for (const { fragment, routine } of model.allFragments()) {
+			const ctx: Context = { fragment, vars: [], routine };
+			const local = this.localTables(model, ctx);
+			const pf = new ParsedFragment(model.uri, model.split.masked, fragment);
+			const scope = new Scope(this.catalog, pf, local);
+			const span = (n: Node | null | undefined, type: TokenType, extra: Partial<SemanticToken> = {}, override = true) => {
+				if (!n) return;
+				const l = pf.loc(n);
+				put(l.start, l.end, type, extra, override);
+			};
+			/* names under one parent see the same bindings (unless it holds several SELECTs) */
+			const bindingCache = new Map<number, Binding[]>();
+			const bindingsAt = (n: Node): Binding[] => {
+				const parent = n.parent;
+				if (!parent || parent.namedChildren.filter(c => c.type === 'select').length > 1) return scope.bindingsAt(n);
+				let b = bindingCache.get(parent.id);
+				if (!b) bindingCache.set(parent.id, b = scope.bindingsAt(n));
+				return b;
+			};
+			const relationNamed = (name: string, schema?: string) =>
+				(!schema && local?.get(name)) || this.catalog.relation(name, schema);
+
+			walk(pf.tree.rootNode, n => {
+				switch (n.type) {
+					case 'object_reference': {
+						const parent = n.parent;
+						if (!parent || parent.type === 'field') return;
+						const schemaNode = field(n, 'schema');
+						const nameNode = field(n, 'name');
+						const schema = identText(schemaNode);
+						const name = identText(nameNode);
+						if (!name) return;
+						if (schema && schemas.has(schema)) span(schemaNode, 'namespace');
+						if (parent.type === 'invocation') {
+							const f = this.catalog.functionsNamed(name, schema)[0];
+							if (f) span(nameNode, 'function', { builtin: isBuiltin(f) });
+							return;
+						}
+						if ((!schema && scope.ctesAt(n).has(name)) || relationNamed(name, schema)) span(nameNode, 'class');
+						return;
+					}
+					case 'field': {
+						const nameNode = field(n, 'name');
+						const name = identText(nameNode);
+						if (!name) return;
+						const qual = n.namedChildren.find(c => c.type === 'object_reference');
+						const bindings = bindingsAt(n);
+						if (!qual) {
+							/* a variable of the same name was coloured already */
+							if (bindings.some(b => b.columns.some(c => c.name === name))) span(nameNode, 'property', {}, false);
+							return;
+						}
+						const qs = identText(field(qual, 'schema'));
+						const qn = identText(field(qual, 'name'));
+						if (!qn) return;
+						if (!qs) {
+							const b = bindings.find(x => x.name === qn);
+							if (b) {
+								span(field(qual, 'name'), 'class');
+								if (b.columns.some(c => c.name === name)) span(nameNode, 'property');
+							}
+							return;
+						}
+						/* schema.table.column */
+						const r = relationNamed(qn, qs);
+						if (!r) return;
+						span(field(qual, 'schema'), 'namespace');
+						span(field(qual, 'name'), 'class');
+						if (r.columns.some(c => c.name === name)) span(nameNode, 'property');
+						return;
+					}
+					case 'relation':
+					case 'lateral_cross_join':
+						span(field(n, 'alias'), 'class', { declaration: true });
+						return;
+					case 'term':
+						span(field(n, 'alias'), 'property', { declaration: true });
+						return;
+					case 'cte':
+						span(n.namedChildren[0], 'class', { declaration: true });
+						return;
+					case 'column': {
+						/* INSERT INTO t (a, b) and AS t (a, b) */
+						const id = n.namedChildren.find(c => c.type === 'identifier');
+						const list = n.parent;
+						const declares = !!list?.parent && ['relation', 'lateral_cross_join'].includes(list.parent.type);
+						span(id, 'property', { declaration: declares });
+						return;
+					}
+				}
+			});
+		}
+		return [...out.values()].sort((a, b) => a.start - b.start);
 	}
 
 	/* --- diagnostics ------------------------------------------------------- */

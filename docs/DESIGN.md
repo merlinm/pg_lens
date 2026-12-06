@@ -125,6 +125,23 @@ Tables created earlier in the same function (`CREATE TEMP TABLE x AS ...`)
 shadow the workspace catalog, so two functions can each have their own
 `tmp_incoming`.
 
+## Semantic highlighting
+
+Semantic tokens use the same resolution, applied to every name in the file
+instead of the one under the cursor: each statement is parsed once, and
+each name is coloured by what it resolves to (schema, relation, column,
+function, parameter, variable). Names that resolve to nothing get no token,
+so they keep the editor's own syntax colour; that's deliberate, as an
+unresolved name isn't proof of an error. Definitions (`CREATE TABLE` names
+and columns, aliases, CTEs, output column aliases, `DECLARE`d variables)
+carry the `declaration` modifier. PL/pgSQL parameters and variables are found
+from the body's tokens, so they're coloured in control flow and assignments
+too, not just inside SQL.
+
+Scope answers are memoized per statement (bindings per enclosing node,
+subquery and CTE columns), which matters here: a large statement can have
+hundreds of names that each see the same FROM.
+
 ## Provider sets (the adapter pattern)
 
 Some code reads one unqualified name that several schemas define, and lets
@@ -178,6 +195,8 @@ These are rough-version numbers, on a production codebase of 179 files and
 - **Indexing:** about 0.35 s, finding 456 relations and 3,172 functions.
 - **Diagnostics:** about 2.4 s for every file, covering 3,558 routines. That's
   6 syntax errors, all real, and no false ones.
+- **Semantic tokens:** at most about 0.16 s for the largest file (100 KB),
+  about 1.1 s for all 73 manifest files; cached per document version.
 - **False hints:** 27 "not defined in the workspace" hints, nearly all for
   a schema the workspace really doesn't define.
 - **Completion benchmark:** take every `alias.member` reference inside a

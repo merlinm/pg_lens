@@ -34,13 +34,9 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import * as types from './parse/types';
-import { flatten } from './parse/main';
-import { _flatHighlights } from './parse/semantic/SemanticHighlights';
-import logger from './parse/util/log';
 
 import { DocumentModel } from './core/document';
-import { Features, ItemKind } from './core/features';
+import { Features, ItemKind, SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES } from './core/features';
 import { Loc } from './core/model';
 import { syntaxReady } from './core/syntax';
 import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
@@ -48,7 +44,12 @@ import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
 
-export const legend = { tokenTypes: [...types.tokenTypes], tokenModifiers: [...types.tokenModifiers] };
+const legend = { tokenTypes: [...TOKEN_TYPES], tokenModifiers: [...TOKEN_MODIFIERS] };
+
+/** an error in a request handler, for the client's log */
+function log(message: string): void {
+	connection.console.error(message);
+}
 
 const SKIP_DIRS = new Set(['node_modules', '.git', 'out', 'dist', 'build', 'target']);
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -125,6 +126,7 @@ function indexWorkspace(): void {
 	workspace.load(workspaceRoots, readConfig(), uri => documents.get(uri)?.getText());
 	/* new catalogs count generations from scratch: nothing cached against the old ones holds */
 	diagnosticCache.clear();
+	tokenCache.clear();
 	const summary = workspace.projects
 		.map(p => `${p.name} (${p.manifest ? p.files.length : p.catalog.fileCount()} files)`).join(', ');
 	/* the build time: after a rebuild, a restarted server shows a new one */
@@ -213,6 +215,7 @@ documents.onDidChangeContent(e => {
 documents.onDidClose(e => {
 	models.delete(e.document.uri);
 	diagnosticCache.delete(e.document.uri);
+	tokenCache.delete(e.document.uri);
 	workspace.closeScratch(e.document.uri);
 	/* fall back to what's on disk */
 	const text = nodeFs.read(fileURLToPath(e.document.uri));
@@ -255,7 +258,7 @@ connection.onCompletion((params): CompletionList => {
 		}));
 		return { isIncomplete: true, items };
 	} catch (e) {
-		logger.log(`completion: ${(e as Error).stack}`);
+		log(`completion: ${(e as Error).stack}`);
 		return { isIncomplete: true, items: [] };
 	}
 });
@@ -287,7 +290,7 @@ connection.onSignatureHelp((params): SignatureHelp | null => {
 	try {
 		return featuresOf(doc).signatureHelp(modelFor(doc), doc.offsetAt(params.position)) ?? null;
 	} catch (e) {
-		logger.log(`signature help: ${(e as Error).stack}`);
+		log(`signature help: ${(e as Error).stack}`);
 		return null;
 	}
 });
@@ -336,7 +339,7 @@ function computeDiagnostics(doc: TextDocument, features: Features): Diagnostic[]
 			});
 		}
 	} catch (e) {
-		logger.log(`diagnostics: ${(e as Error).stack}`);
+		log(`diagnostics: ${(e as Error).stack}`);
 	}
 	return items;
 }
@@ -346,11 +349,29 @@ connection.languages.diagnostics.on(params => {
 	return { kind: DocumentDiagnosticReportKind.Full, items: doc ? diagnosticsFor(doc) : [] } satisfies DocumentDiagnosticReport;
 });
 
-connection.languages.semanticTokens.on(async params => {
+/* Semantic tokens, per document version and catalog generation, like diagnostics. */
+const tokenCache = new Map<string, { version: number; generation: number; tokens: SemanticToken[] }>();
+
+connection.languages.semanticTokens.on(params => {
 	const builder = new SemanticTokensBuilder();
 	const doc = documents.get(params.textDocument.uri);
 	if (!doc) return builder.build();
-	for (const h of await _flatHighlights(flatten(doc.getText()), doc)) builder.push(h.stl, h.stc, h.len, h.typ, h.dum);
+	try {
+		const features = featuresOf(doc);
+		const generation = features.catalog.generation;
+		let hit = tokenCache.get(doc.uri);
+		if (!hit || hit.version !== doc.version || hit.generation !== generation) {
+			hit = { version: doc.version, generation, tokens: features.semanticTokens(modelFor(doc)) };
+			tokenCache.set(doc.uri, hit);
+		}
+		for (const t of hit.tokens) {
+			const p = doc.positionAt(t.start);
+			const mods = (t.declaration ? 1 : 0) | (t.builtin ? 2 : 0);
+			builder.push(p.line, p.character, t.end - t.start, TOKEN_TYPES.indexOf(t.type), mods);
+		}
+	} catch (e) {
+		log(`semantic tokens: ${(e as Error).stack}`);
+	}
 	return builder.build();
 });
 

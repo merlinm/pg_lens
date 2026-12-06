@@ -444,6 +444,44 @@ $$ LANGUAGE plpgsql;`,
 		report(ok, 'completion: named arguments, minus ones already given', JSON.stringify(labels.slice(0, 5)));
 	}
 
+	{
+		/* semantic tokens: each name by what it resolves to; unknown names get none */
+		const text = `CREATE FUNCTION app.f(_id BIGINT) RETURNS NUMERIC AS $$
+DECLARE
+  _total NUMERIC;
+  r RECORD;
+BEGIN
+  WITH recent AS (SELECT p.amount FROM app.payment p WHERE p.account_id = _id)
+  SELECT sum(amount) AS total INTO _total FROM recent;
+  FOR r IN SELECT a.name FROM app.account a LOOP
+    _total := _total + r.name + nosuch.col;
+  END LOOP;
+  RETURN _total;
+END $$ LANGUAGE plpgsql;`;
+		const model = new DocumentModel('file:///tokens.sql', text);
+		const local = new Catalog(catalog);
+		local.update('file:///tokens.sql', text);
+		const toks = new Features(local).semanticTokens(model);
+		const at = (needle: string, nth = 0) => {
+			let k = -1;
+			for (let i = 0; i <= nth; i++) k = text.indexOf(needle, k + 1);
+			const t = toks.find(x => x.start === k);
+			return t ? t.type + (t.declaration ? ' decl' : '') : 'none';
+		};
+		const expect: [string, number, string][] = [
+			['f(', 0, 'function decl'], ['_id BIGINT', 0, 'parameter decl'], ['_total NUMERIC', 0, 'variable decl'],
+			['recent', 0, 'class decl'], ['app.payment', 0, 'namespace'], ['payment p', 0, 'class'], ['p WHERE', 0, 'class decl'],
+			['p.amount', 0, 'class'], ['amount FROM', 0, 'property'], ['account_id =', 0, 'property'], ['_id)', 0, 'parameter'],
+			['total INTO', 0, 'property decl'], ['_total FROM', 0, 'variable'], ['recent;', 0, 'class'],
+			['r IN', 0, 'variable decl'], ['name FROM', 0, 'property'], ['name +', 0, 'property'],
+			['nosuch', 0, 'none'], ['col;', 0, 'none'],
+		];
+		const wrong = expect.map(([n, k, want]) => [n, want, at(n, k)]).filter(([, want, got]) => want !== got);
+		report(!wrong.length, 'semantic tokens: names coloured by what they resolve to', JSON.stringify(wrong));
+		const sorted = toks.every((t, i) => i === 0 || toks[i - 1].end <= t.start);
+		report(sorted, 'semantic tokens: in order, not overlapping', '');
+	}
+
 	console.log(`${pass} of ${pass + fail} passed`);
 	process.exit(fail ? 1 : 0);
 }

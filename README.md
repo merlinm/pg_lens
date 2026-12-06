@@ -41,6 +41,9 @@ database connection.
 - **Completion:** columns through aliases, CTEs, subqueries, views (resolved
   from their queries), function results and composite types; variables and
   record fields; schema-qualified names; named arguments (`name => `).
+- **Semantic highlighting:** names coloured by what they resolve to
+  (tables, columns, functions, PL/pgSQL variables and parameters), so a name
+  that resolves to nothing stands out.
 - **Signature help** for function and procedure calls, with overloads.
 - **Go to definition and hover.** A column goes to where it's defined; an
   alias goes to what it names, and from there to its `CREATE`.

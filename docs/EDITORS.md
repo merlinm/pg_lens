@@ -145,8 +145,32 @@ language server:
 ]
 ```
 
-**Highlighting.** Your syntax package already colours SQL, so semantic
-highlighting is best left off (the LSP default).
+**Highlighting.** PG Lens colours names by what they resolve to: schemas,
+tables and views (and the aliases and CTEs that name them), columns,
+functions, and PL/pgSQL parameters and variables. A name it can't resolve
+keeps your syntax package's colour, so an unexpectedly plain name is worth a
+second look. It's off by default in Sublime's LSP package; turn it on in
+Preferences → Package Settings → LSP → Settings:
+
+```jsonc
+{ "semantic_highlighting": true }
+```
+
+Each kind gets a standard scope that most colour schemes already colour,
+plus `meta.semantic-token.<kind>.lsp` (and `.declaration` where a name is
+defined) for schemes that want to be specific. To pick the scopes yourself,
+add `semantic_tokens` to the `pg_lens` client, for example:
+
+```jsonc
+"semantic_tokens": {
+  "class": "entity.name.class.lsp",      // tables, views, aliases, CTEs
+  "property": "variable.other.member.lsp" // columns
+}
+```
+
+The kinds are `namespace`, `class`, `function`, `property`, `parameter` and
+`variable`, with the modifiers `declaration` and `defaultLibrary` (built-in
+functions). **LSP: Show Scope Name** shows what a name got.
 
 ## VS Code
 
@@ -269,7 +293,10 @@ Any LSP client will do. Give it the command, SQL files, and if you like,
 initialization options of `{ "manifests": [...] }`. The server supports:
 - completion (lists are marked incomplete, so clients ask again as you
   type), go to definition (several locations for names defined in several
-  schemas), hover and semantic tokens;
+  schemas), and hover;
+- semantic tokens: `namespace`, `class`, `function`, `property`,
+  `parameter` and `variable`, with the modifiers `declaration` and
+  `defaultLibrary`;
 - signature help for function and procedure calls (on `(` and `,`), with
   `name =>` completion for named arguments;
 - diagnostics both ways: pulled if the client supports it (LSP 3.17),

@@ -141,6 +141,11 @@ export class DocumentModel {
 		return best;
 	}
 
+	/** every parameter and variable a routine declares */
+	variables(routine: Routine): PlVar[] {
+		return this.analysis(routine).vars;
+	}
+
 	varsAt(routine: Routine, offset: number): PlVar[] {
 		return this.analysis(routine).vars.filter(v => v.visible.start <= offset && offset <= v.visible.end);
 	}
