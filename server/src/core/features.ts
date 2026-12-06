@@ -18,6 +18,13 @@ function referencedTable(column: Node): Node | undefined {
 	return p?.type === 'object_reference' && p.previousNamedSibling?.type === 'keyword_references' ? p : undefined;
 }
 
+/** a column of a table constraint, UNIQUE (a, b) / PRIMARY KEY (a): the reference to the table created or altered */
+function constrainedTable(column: Node): Node | undefined {
+	if (column.parent?.type !== 'ordered_columns' || column.parent.parent?.type !== 'constraint') return undefined;
+	const stmt = ancestors(column).find(a => a.type === 'create_table' || a.type === 'alter_table');
+	return stmt ? firstChildOfType(stmt, 'object_reference') : undefined;
+}
+
 export type ItemKind = 'column' | 'table' | 'view' | 'type' | 'cte' | 'alias' | 'variable' | 'function' | 'schema' | 'parameter';
 
 export interface Item {
@@ -448,8 +455,8 @@ export class Features {
 		while (/\s/.test(text[after] ?? '')) after++;
 		const isCall = text[after] === '(';
 
-		/* REFERENCES t (a, b): a column of t */
-		const ref = node?.parent?.type === 'column' ? referencedTable(node.parent) : undefined;
+		/* REFERENCES t (a, b): a column of t; UNIQUE (a, b): a column of the table */
+		const ref = node?.parent?.type === 'column' ? referencedTable(node.parent) ?? constrainedTable(node.parent) : undefined;
 		if (ref) {
 			const r = this.catalog.relation(identText(field(ref, 'name')) ?? '', identText(field(ref, 'schema')));
 			const c = r?.columns.find(x => x.name === name);
@@ -716,8 +723,8 @@ export class Features {
 						return;
 					case 'column': {
 						const id = n.namedChildren.find(c => c.type === 'identifier');
-						/* REFERENCES t (a, b): only names that are columns of t */
-						const ref = referencedTable(n);
+						/* REFERENCES t (a, b) and UNIQUE (a, b): only names that are columns of the table */
+						const ref = referencedTable(n) ?? constrainedTable(n);
 						if (ref) {
 							const r = relationNamed(identText(field(ref, 'name')) ?? '', identText(field(ref, 'schema')));
 							if (r && r.columns.some(c => c.name === identText(id))) span(id, 'property');

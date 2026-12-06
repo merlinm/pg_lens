@@ -554,6 +554,25 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* UNIQUE (a, b) / PRIMARY KEY (a): columns of the table created or altered */
+		const text = `CREATE TABLE app.widget_load (wid INT, posted DATE, UNIQUE (wid, posted));
+CREATE TABLE app.widget_copy (LIKE app.widget_load);
+ALTER TABLE app.widget_copy ADD UNIQUE(wid, posted, nosuch);
+ALTER TABLE app.widget_copy ADD CONSTRAINT widget_pk PRIMARY KEY (wid);`;
+		const local = new Catalog(catalog);
+		local.update('file:///uq.sql', text);
+		const f = new Features(local);
+		const model = new DocumentModel('file:///uq.sql', text);
+		const toks = f.semanticTokens(model);
+		const at = (o: number) => toks.find(t => t.start === o)?.type ?? 'none';
+		const got = [at(text.indexOf('wid, posted))')), at(text.indexOf('wid, posted, nosuch')), at(text.indexOf('nosuch')), at(text.indexOf('wid);'))];
+		report(JSON.stringify(got) === JSON.stringify(['property', 'property', 'none', 'property']),
+			'UNIQUE / PRIMARY KEY: columns of the table, in CREATE and ALTER TABLE (unnamed too)', JSON.stringify(got));
+		const r = f.resolve(model, text.indexOf('posted, nosuch') + 1);
+		report(!!r && r.info.startsWith('column widget_copy.posted'), 'ALTER TABLE ADD UNIQUE: hover finds the column', JSON.stringify(r));
+	}
+
+	{
 		/* trigger functions: NEW / OLD are rows of the table CREATE TRIGGER puts them on */
 		const text = `CREATE TABLE app.widget_lease (lease_id INT, ended DATE);
 CREATE FUNCTION app.widget_lease_events() RETURNS TRIGGER AS $$
