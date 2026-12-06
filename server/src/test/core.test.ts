@@ -554,6 +554,23 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* FROM (SELECT ...) with no alias (PostgreSQL 16): its columns resolve bare */
+		const text = `CREATE TABLE app.widget_event (created DATE, kinds TEXT[]);
+SELECT created AS at, kind FROM (SELECT created, unnest(kinds) kind FROM app.widget_event);`;
+		const local = new Catalog(catalog);
+		local.update('file:///noalias.sql', text);
+		const f = new Features(local);
+		const model = new DocumentModel('file:///noalias.sql', text);
+		const toks = f.semanticTokens(model);
+		const at = (needle: string) => toks.find(t => t.start === text.indexOf(needle))?.type ?? 'none';
+		const got = ['created AS', 'kind FROM'].map(n => `${n}:${at(n)}`);
+		report(JSON.stringify(got) === JSON.stringify(['created AS:property', 'kind FROM:property']),
+			'unaliased subquery in FROM: its output columns resolve', JSON.stringify(got));
+		const r = f.resolve(model, text.indexOf('created AS') + 1);
+		report(!!r && r.info.startsWith('column created'), 'unaliased subquery: hover names the column, with no owner', JSON.stringify(r));
+	}
+
+	{
 		/* PL/pgSQL expressions are coloured too: a DECLARE default, the right of := */
 		const text = `CREATE TABLE app.widget_control (widget_kind TEXT);
 CREATE FUNCTION app.widget_args(_a JSONB) RETURNS JSONB AS $$ SELECT _a $$ LANGUAGE sql;

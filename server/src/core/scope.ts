@@ -268,7 +268,8 @@ export class Scope {
 		if (!src) return undefined;
 		if (src.type === 'object_reference') return this.referenceBinding(src, aliasNode, ctes);
 		if (src.type === 'subquery') {
-			if (!alias) return undefined;
+			/* FROM (SELECT ...) with no alias (PostgreSQL 16): its columns, under no name */
+			if (!alias) return { name: '', kind: 'subquery', columns: this.outputColumns(src, ctes), loc: this.pf.loc(src), target: this.pf.loc(src), detail: 'subquery' };
 			return { name: alias, kind: 'subquery', columns: this.outputColumns(src, ctes), loc: this.pf.loc(aliasNode!), source: this.pf.loc(src), target: this.pf.loc(src), detail: 'subquery' };
 		}
 		/* function in FROM */

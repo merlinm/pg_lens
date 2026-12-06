@@ -361,7 +361,7 @@ export class Features {
 		for (const b of bindings) {
 			for (const c of commonFirst(b.columns, b.relation)) items.push(this.columnItem(c, b.name, b.relation));
 		}
-		for (const b of bindings) items.push({ label: b.name, kind: 'alias', detail: b.detail });
+		for (const b of bindings) if (b.name) items.push({ label: b.name, kind: 'alias', detail: b.detail });
 		for (const v of ctx.vars) {
 			if (v.name.startsWith('$')) continue;
 			items.push({ label: v.name, kind: 'variable', detail: `${v.kind} ${v.type ?? ''}`.trim() });
@@ -376,7 +376,7 @@ export class Features {
 		const by = providedBy(c, set);
 		return {
 			label: c.name, kind: 'column', labelDetail: by,
-			detail: `${owner}.${c.name}${c.type ? ' ' + c.type : ''}${by ? ` (${by})` : ''}`,
+			detail: `${owner ? owner + '.' : ''}${c.name}${c.type ? ' ' + c.type : ''}${by ? ` (${by})` : ''}`,
 		};
 	}
 
@@ -396,7 +396,7 @@ export class Features {
 	private columnAnswer(owner: string, c: Column, b: { detail: string; relation?: Relation }) {
 		return {
 			loc: c.loc, locs: c.locs && c.locs.length > 1 ? c.locs : undefined,
-			info: `column ${owner}.${c.name}${c.type ? ': ' + c.type : ''}  \n${b.detail}${providerNote(c, b.relation)}`,
+			info: `column ${owner ? owner + '.' : ''}${c.name}${c.type ? ': ' + c.type : ''}  \n${b.detail}${providerNote(c, b.relation)}`,
 		};
 	}
 
