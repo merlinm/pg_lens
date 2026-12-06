@@ -33,6 +33,8 @@ export interface WorkspaceConfig {
 	 * or "schema.*".
 	 */
 	imports?: Record<string, Record<string, string[]>>;
+	/** the formatter: spaces per indentation level (default 2), and the line width (default 80) */
+	format?: { indent?: number; width?: number };
 }
 
 export interface FileSystem {

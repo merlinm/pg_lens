@@ -35,6 +35,16 @@ export interface FormatOptions {
 
 export const DEFAULT_OPTIONS: FormatOptions = { indent: 2, width: 80 };
 
+/**
+ * Options from configuration (.pglens.json "format", command-line flags):
+ * each one a whole number in range, else the default.
+ */
+export function formatOptions(o: { indent?: unknown; width?: unknown } | undefined): FormatOptions {
+	const num = (v: unknown, lo: number, hi: number, d: number) =>
+		typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi ? v : d;
+	return { indent: num(o?.indent, 1, 8, DEFAULT_OPTIONS.indent), width: num(o?.width, 40, 400, DEFAULT_OPTIONS.width) };
+}
+
 export interface Edit {
 	start: number;
 	end: number;

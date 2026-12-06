@@ -6,12 +6,32 @@ PG Lens formats SQL and PL/pgSQL, in the editor and on the command line:
 pglens format file.sql...           # in place
 pglens format --check file.sql...   # change nothing; exit 1 if a file would change
 pglens format --diff file.sql...    # print the lines that would change
+pglens format --indent 4 --width 100 file.sql...
 ```
 
 `pglens` is `server/out/cli.js` (run it with node, or `npm link` for the
 command). In an editor it's the LSP formatting requests: format document,
 format selection, and format on save where the editor offers it (see
 [EDITORS.md](EDITORS.md)).
+
+## Options
+
+Two, in `.pglens.json` at the workspace root:
+
+```json
+{ "format": { "indent": 2, "width": 80 } }
+```
+
+- `indent`: spaces per indentation level, 1 to 8 (default 2).
+- `width`: the line width, 40 to 400 (default 80). A query or call longer
+  than this is split.
+
+The editor reads them from the workspace's `.pglens.json`. The command line
+reads the nearest `.pglens.json` above each file, and `--indent` and
+`--width` override it. A value out of range, or not a whole number, falls
+back to the default.
+
+The rules themselves are built in: one style, these two settings.
 
 ## What it can change
 
@@ -28,7 +48,7 @@ moves to the start of the next line. Formatting twice changes nothing.
 
 ## The style
 
-There is one style for now, with two-space indentation:
+There is one style for now (indentation shown at the default, two spaces):
 
 - **Case:** keywords and built-in types upper case; identifiers and function
   names as written; `true` / `false` lower case, `NULL` upper case. Whether a

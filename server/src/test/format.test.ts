@@ -4,7 +4,7 @@
  */
 
 import { syntaxReady } from '../core/syntax';
-import { equivalent, format } from '../core/format';
+import { equivalent, format, formatOptions } from '../core/format';
 
 let pass = 0;
 let fail = 0;
@@ -318,6 +318,18 @@ WHERE x = widget_lookup(
 FROM widget_catalog
 WHERE widget_identifier > 100 AND active
 ORDER BY 1;`);
+
+	/* options: indent and width, from .pglens.json or the command line */
+	{
+		const q = `SELECT widget_identifier, widget_description FROM widget_catalog WHERE widget_identifier > 100;`;
+		const wide = format(q, formatOptions({ width: 120 })).text;
+		check(wide === q, 'width 120: a 96-column query stays on one line', wide);
+		const body = `CREATE FUNCTION f() RETURNS INT AS $$\nBEGIN\nRETURN 1;\nEND;\n$$ LANGUAGE plpgsql;`;
+		const four = format(body, formatOptions({ indent: 4 })).text;
+		check(four.includes('\n    RETURN 1;\n'), 'indent 4: four spaces a level', four);
+		const bad = formatOptions({ indent: 0, width: 'wide' });
+		check(bad.indent === 2 && bad.width === 80, 'options out of range or not whole numbers fall back to the defaults', bad);
+	}
 
 	/* the check: only whitespace and the case of unquoted words may change */
 	check(equivalent('SELECT a - -1;', 'select A - -1;') === undefined, 'case and spacing are equivalent', null);

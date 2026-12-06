@@ -150,6 +150,7 @@ shows where. In VS Code, use the `pgLens.manifests` setting.
 | `.pglens.json` or initialization options | `manifests` | Manifest paths or patterns, relative to the workspace root. |
 | `.pglens.json` or initialization options | `servers` | Foreign server name → the project it reaches, where they differ. |
 | `.pglens.json` or initialization options | `imports` | Project → { source project → tables (`name`, `schema.name`, `schema.*`) } it imports where no statement says so. |
+| `.pglens.json` or initialization options | `format` | `{ "indent": 2, "width": 80 }`: spaces per indentation level (1 to 8) and line width (40 to 400) for the formatter. |
 | VS Code | `pgLens.manifests` | The same, from VS Code settings. |
 | VS Code | `pgLens.nodePath` | The node that runs the server: the one that ran `npm install`. |
 

@@ -42,7 +42,7 @@ import { DocumentModel } from './core/document';
 import { Features, ItemKind, SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES } from './core/features';
 import { Loc } from './core/model';
 import { syntaxReady } from './core/syntax';
-import { format, lineHunks } from './core/format';
+import { FormatOptions, format, formatOptions, lineHunks } from './core/format';
 import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -88,6 +88,8 @@ const nodeFs: FileSystem = {
 const workspace = new Workspace(nodeFs);
 /* manifests from the client (initializationOptions), if any */
 let clientConfig: WorkspaceConfig = {};
+/* the formatter's options, from the configuration */
+let formatConfig: FormatOptions = formatOptions(undefined);
 let canWatch = false;
 
 /** what a document resolves against */
@@ -110,7 +112,7 @@ function scan(dir: string, out: string[]): void {
 /**
  * Configuration: .pglens.json at the workspace root (any editor), else the
  * client's initializationOptions, e.g.
- *   { "manifests": ["etc/*.files.conf"] }
+ *   { "manifests": ["etc/*.files.conf"], "format": { "indent": 2, "width": 80 } }
  */
 function readConfig(): WorkspaceConfig {
 	for (const root of workspaceRoots) {
@@ -127,7 +129,9 @@ function readConfig(): WorkspaceConfig {
 function indexWorkspace(): void {
 	const started = Date.now();
 	models.clear();
-	workspace.load(workspaceRoots, readConfig(), uri => documents.get(uri)?.getText());
+	const config = readConfig();
+	formatConfig = formatOptions(config.format);
+	workspace.load(workspaceRoots, config, uri => documents.get(uri)?.getText());
 	/* new catalogs count generations from scratch: nothing cached against the old ones holds */
 	diagnosticCache.clear();
 	tokenCache.clear();
@@ -388,7 +392,7 @@ connection.languages.semanticTokens.on(params => {
 function formatEdits(doc: TextDocument, range?: { start: number; end: number }): TextEdit[] {
 	try {
 		const text = doc.getText();
-		const r = format(text);
+		const r = format(text, formatConfig);
 		if (r.error) {
 			void connection.window.showWarningMessage(`PG Lens didn't format ${path.basename(doc.uri)}: ${r.error}`);
 			return [];
