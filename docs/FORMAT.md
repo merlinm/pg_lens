@@ -46,6 +46,82 @@ or PL/pgSQL.
 Line breaks are kept, except in queries (below) and that a trailing AND / OR
 moves to the start of the next line. Formatting twice changes nothing.
 
+## Philosophy
+
+The style is compact, and its shape comes from the statement's structure.
+The rules below follow from a few ideas.
+
+**A statement has a driver and dependent clauses.** The driver is the
+keyword that says what the statement does, together with whatever completes
+it: `SELECT`, `INSERT INTO t`, `UPDATE t SET`, `DELETE FROM t`, and within a
+query `JOIN t ON`. The clauses that depend on it (FROM, WHERE, GROUP BY,
+ORDER BY, RETURNING, ...) start their own lines, level with the driver. What
+a clause contains is one level in. You can find any clause by scanning down
+the left edge.
+
+```sql
+UPDATE widget w SET
+  status = 'done',
+  finished = now()
+FROM widget_batch b
+WHERE
+  b.batch_id = w.batch_id
+  AND b.closed
+  AND w.status IS DISTINCT FROM 'done'
+RETURNING w.widget_id;
+```
+
+**Compact.** Indentation is two spaces, never tabs. Lines stay within 80
+columns. Nothing is stretched out for its own sake: no padding to line up
+columns of `=` or `AS`, and one space between words.
+
+**Short things stay on one line.** A query, a WHERE, a JOIN or a function
+call written on one line stays there if it fits in 80 columns. Breaking
+something short only spreads it out.
+
+```sql
+SELECT w.widget_id, b.label FROM widget w WHERE w.status = 'done';
+```
+
+**One style or the other, never a mix.** Something either fits on one line
+or gets one item per line. Conditions don't continue half on one line, half
+on the next, and a call the formatter breaks gets one argument per line
+(a call you've already split is yours, and left alone). When a query is
+written over several lines, every clause gets its own line. Each part
+decides for itself, so a short subquery can stay on one line inside a split
+query.
+
+```sql
+SELECT
+  w.widget_id,
+  b.label
+FROM widget w
+JOIN widget_batch b ON b.batch_id = w.batch_id
+WHERE w.status = 'done' AND b.closed
+UNION ALL SELECT widget_id, NULL
+FROM widget_archive;
+```
+
+**Connectives lead.** AND and OR start their lines, so you can read a
+condition's logic down the left edge, and dropping or adding a condition
+touches one line. `UNION ALL` starts its line and keeps its SELECT with it.
+
+**Words show what they are.** Keywords and built-in types are upper case.
+Names are left exactly as written. The case of a word tells you whether
+it's SQL or yours.
+
+**Some choices belong to the developer.** Where a line break carries
+meaning the formatter can't see, it leaves the break alone. Split string
+literals keep their places, and COALESCE keeps the breaks it was written
+with. When a rule's result is worse than what's written more often than
+it's better, the rule doesn't apply there.
+
+**Formatting never changes the code.** Only whitespace and the case of
+unquoted words change, and every result is checked against the original
+before it's used. Formatting twice gives the same result as formatting
+once. So it's safe to run on save, and a diff of a formatted file shows
+only real changes.
+
 ## The style
 
 There is one style for now (indentation shown at the default, two spaces):
