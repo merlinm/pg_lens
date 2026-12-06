@@ -58,14 +58,25 @@ PG Lens runs on [Node.js](https://nodejs.org/) (developed on Node 24).
 Build it from source:
 
 ```bash
-git clone https://github.com/mmoncure/pg_lens.git
+git clone --recurse-submodules https://github.com/merlinm/pg_lens.git
 cd pg_lens
 npm install
 npm run compile
 ```
 
-`npm install` also installs the client's and the server's dependencies.
-The server is then `server/out/server.js`, started with `--stdio`.
+The SQL grammar is a git submodule (`tree-sitter-sql/`, from
+[merlinm/tree-sitter-sql](https://github.com/merlinm/tree-sitter-sql)), so
+grammar fixes and the code that relies on them are versioned together. If
+you cloned without `--recurse-submodules`, fetch it with
+`git submodule update --init`, and run that again after pulling changes
+that move it.
+
+`npm install` also installs the client's and the server's dependencies, and
+builds the grammar from source: it generates the parser with
+[tree-sitter-cli](https://www.npmjs.com/package/tree-sitter-cli) (fetched by
+`npx`) and compiles it, so it needs a C compiler (on macOS, the Xcode
+command line tools). The server is then `server/out/server.js`, started with
+`--stdio`.
 
 Then set up your editor: [docs/EDITORS.md](docs/EDITORS.md) covers Sublime
 Text, VS Code, Neovim, Emacs, Helix, JetBrains IDEs and Zed.
@@ -135,7 +146,8 @@ needed).
 ## Credits
 
 Parsing uses the tree-sitter SQL grammar by
-[@DerekStride](https://github.com/DerekStride/tree-sitter-sql), as forked at
-[maximjov/tree-sitter-sql](https://github.com/maximjov/tree-sitter-sql), and
+[@DerekStride](https://github.com/DerekStride/tree-sitter-sql), by way of
+[maximjov/tree-sitter-sql](https://github.com/maximjov/tree-sitter-sql), as
+forked at [merlinm/tree-sitter-sql](https://github.com/merlinm/tree-sitter-sql), and
 PostgreSQL's own parser through
 [libpg-query](https://www.npmjs.com/package/libpg-query).
