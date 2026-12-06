@@ -1,0 +1,3 @@
+[submodule "tree-sitter-sql"]
+	path = tree-sitter-sql
+	url = https://github.com/merlinm/tree-sitter-sql.git

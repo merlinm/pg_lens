@@ -6,7 +6,7 @@
 	"version": "1.0.0",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/mmoncure/pg_lens/blob/lsp-in"
+		"url": "https://github.com/merlinm/pg_lens"
 	},
 	"publisher": "maximjov_mmoncure",
 	"displayName": "PG Lens",
@@ -86,7 +86,7 @@
 		"typescript-eslint": "^8.26.0"
 	},
 	"dependencies": {
-		"@maximjov/tree-sitter-sql": "^0.4.0",
+		"@maximjov/tree-sitter-sql": "file:tree-sitter-sql",
 		"dotenv": "^17.1.0",
 		"pg": "^8.16.3",
 		"tree-sitter": "^0.21.1",

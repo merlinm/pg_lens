@@ -15,12 +15,17 @@ documented setup, but haven't been tried yet; corrections welcome.
 ## Build the server first
 
 ```bash
-cd /path/to/pg_lens
+git clone --recurse-submodules https://github.com/merlinm/pg_lens.git
+cd pg_lens
 npm install
 npm run compile
 ```
 
-Rebuild after pulling changes, then restart the server from your editor.
+The grammar is a git submodule and compiles from source on install, so
+you'll need a C compiler; see the [README](../README.md#install). After
+pulling changes, run `git submodule update --init` and `npm install` if the
+grammar moved, then `npm run compile`, then restart the server from your
+editor.
 The server logs its build time when it starts, which shows whether a
 restart picked up the new build.
 
