@@ -4,8 +4,8 @@
  * before returning anything: the formatted text must lex to the same tokens
  * as the original (words compared case-insensitively, comments with their
  * whitespace collapsed, everything else exactly).  Line breaks are kept,
- * except that a trailing AND/OR moves to the start of the next line, so
- * line N of the output is line N of the input.
+ * except where a rule moves them: a trailing AND / OR starts the next line,
+ * and queries written over several lines get a clause per line.
  *
  * It runs as a series of passes, each a list of edits tagged with the rule
  * that made them, so a disagreement can be traced to one rule:
@@ -13,6 +13,7 @@
  *   and-or         a trailing AND / OR starts the next line instead
  *   case           keywords and built-in types upper case, true/false lower
  *   spacing        around commas, parentheses and operators; runs of spaces
+ *   break          a clause per line in queries already split (or too long)
  *   indent         every line's indentation, from the statement's structure
  *   trailing       trailing whitespace
  *
@@ -28,9 +29,11 @@ import { Node } from './ts';
 export interface FormatOptions {
 	/** spaces per indentation level */
 	indent: number;
+	/** a query on one line longer than this is split, a clause per line */
+	width: number;
 }
 
-export const DEFAULT_OPTIONS: FormatOptions = { indent: 2 };
+export const DEFAULT_OPTIONS: FormatOptions = { indent: 2, width: 100 };
 
 export interface Edit {
 	start: number;
@@ -375,6 +378,10 @@ interface Frame {
 	clause?: string;
 	/** stmt after RETURN QUERY: a query on the next line is indented, and indents from there */
 	deferBase?: boolean;
+	rec?: QueryRec;
+	/** stmt: the clause keyword token it is in, and an open BETWEEN (its AND isn't a condition) */
+	clauseTok?: number;
+	between?: boolean;
 }
 
 /* clauses naming relations: a parenthesis alone on the next line stays level with them */
@@ -389,6 +396,17 @@ const STATEMENT_LISTS = new Set<Kind>(['top', 'sqlbody', 'plbody', 'decl', 'hand
 
 interface LineIndent { indent: number; rule: string }
 
+/** a query's structure, for line breaking: token indexes */
+interface QueryRec {
+	frame: Frame;
+	first: number;
+	end: number;
+	/** clause keywords at the query's own level, after its first token */
+	clauses: number[];
+	/** AND / OR joining the conditions of a WHERE or HAVING, with that keyword */
+	conds: { at: number; clause: number }[];
+}
+
 class Indenter {
 	private readonly lines: Lines;
 	private readonly toks: FTok[];
@@ -402,6 +420,9 @@ class Indenter {
 	readonly result = new Map<number, LineIndent>();
 	/** lines inside a block comment that started a line: shifted with it */
 	readonly shifts = new Map<number, number>();
+	readonly queries: QueryRec[] = [];
+	/** the token being processed */
+	private ti = 0;
 
 	constructor(private readonly text: string, private readonly opt: FormatOptions) {
 		this.lines = new Lines(text);
@@ -414,10 +435,19 @@ class Indenter {
 	private prevSig(i: number): number { return significantAt(this.toks, i, -1); }
 	private push(f: Partial<Frame> & { kind: Kind }): Frame {
 		const fr: Frame = { open: this.cur, base: this.cur, item: this.cur, ...f };
+		if (fr.kind === 'stmt') {
+			fr.rec = { frame: fr, first: this.ti, end: -1, clauses: [], conds: [] };
+			this.queries.push(fr.rec);
+		}
 		this.stack.push(fr);
 		return fr;
 	}
-	private pop(): void { if (this.stack.length > 1) this.stack.pop(); }
+	private pop(): void {
+		if (this.stack.length <= 1) return;
+		const f = this.stack.pop()!;
+		if (f.rec) f.rec.end = this.ti - 1;
+	}
+	get tokens(): FTok[] { return this.toks; }
 	private acceptsStatements(f: Frame): boolean {
 		return STATEMENT_LISTS.has(f.kind) || ((f.kind === 'block' || f.kind === 'if' || f.kind === 'loop' || f.kind === 'plcase') && f.phase === 'body');
 	}
@@ -426,6 +456,7 @@ class Indenter {
 		const n = this.toks.length;
 		for (let i = 0; i < n; i++) {
 			const t = this.toks[i];
+			this.ti = i;
 			const line = this.lines.of(t.start);
 			const prev = this.toks[i - 1];
 			const first = !prev || this.lines.of(prev.end) < line || (prev.end === this.lines.starts[line]);
@@ -463,6 +494,7 @@ class Indenter {
 			}
 			this.consume(t, i);
 		}
+		for (const f of this.stack) if (f.rec && f.rec.end < 0) f.rec.end = n - 1;
 	}
 
 	private prevCodeIndex(i: number): number {
@@ -756,7 +788,10 @@ class Indenter {
 		if (t.text === '(' || t.text === '[') {
 			const q = this.w(this.nextSig(i));
 			this.push({ kind: 'paren', base: this.cur + ind, fresh: 'sep' });
-			if (t.text === '(' && QUERY_STARTS.has(q ?? '')) this.push({ kind: 'stmt', head: 'select', open: this.cur + ind, base: this.cur + ind, item: this.cur + ind, atStart: true });
+			if (t.text === '(' && QUERY_STARTS.has(q ?? '')) {
+				const s = this.push({ kind: 'stmt', head: 'select', open: this.cur + ind, base: this.cur + ind, item: this.cur + ind, atStart: true });
+				s.rec!.first = this.nextSig(i);
+			}
 			return;
 		}
 		if (t.text === ',') {
@@ -809,8 +844,16 @@ class Indenter {
 					}
 					f.fresh = 'clause';
 					f.clause = w;
+					f.clauseTok = i;
+					f.between = false;
+					f.rec?.clauses.push(i);
 					f.item = this.cur;
 					return;
+				}
+				if (w === 'between') f.between = true;
+				else if ((w === 'and' || w === 'or') && (f.clause === 'where' || f.clause === 'having') && f.clauseTok !== undefined) {
+					if (w === 'and' && f.between) f.between = false;
+					else f.rec?.conds.push({ at: i, clause: f.clauseTok });
 				}
 				break;
 		}
@@ -824,6 +867,79 @@ class Indenter {
 			if (!multi) f.fresh = undefined;
 		}
 	}
+}
+
+/* ---------------------------------------------------------------------------
+ * pass: line breaks in queries
+ *
+ * A query already written over several lines (one of its clause keywords
+ * starts a line), or on one line longer than the width, gets a clause per
+ * line: FROM, JOIN, WHERE, GROUP BY, ORDER BY, HAVING, WINDOW, UNION,
+ * RETURNING and ON CONFLICT each start a line, a SELECT after UNION [ALL]
+ * joins its line, and the conditions of a WHERE or HAVING joined by AND / OR
+ * go one per line.  A query on one line that fits is left alone.
+ */
+
+const BREAK_CLAUSES = new Set(['from', 'where', 'group', 'order', 'having', 'window', 'union', 'intersect', 'except',
+	'returning', 'on', 'join', 'left', 'right', 'full', 'inner', 'cross', 'natural', 'for']);
+const JOIN_WORDS = new Set(['left', 'right', 'full', 'inner', 'cross', 'natural', 'outer']);
+const QUERY_HEADS = new Set(['select', 'insert', 'update', 'delete', 'with', 'values']);
+
+function breakPass(text: string, opt: FormatOptions): Edit[] {
+	const ind = new Indenter(text, opt);
+	ind.run();
+	const toks = ind.tokens;
+	const lines = new Lines(text);
+	const edits: Edit[] = [];
+	const lineOf = (k: number) => lines.of(toks[k].start);
+	const startsLine = (k: number) => {
+		const l = lineOf(k);
+		return lines.starts[l] + lines.lead(l).length === toks[k].start;
+	};
+	const breakBefore = (k: number, rule: string) => {
+		const p = toks[k - 1];
+		if (p && !startsLine(k)) edits.push({ start: p.end, end: toks[k].start, text: '\n', rule });
+	};
+	for (const q of ind.queries) {
+		if (!QUERY_HEADS.has(q.frame.head ?? '') || q.first < 0 || q.first >= toks.length) continue;
+		const end = q.end >= q.first ? q.end : q.first;
+		const breaks = q.clauses.filter(k => {
+			const w = word(toks[k])!;
+			if (!BREAK_CLAUSES.has(w)) return false;
+			const pw = word(toks[significantAt(toks, k, -1)]);
+			if (w === 'join' && JOIN_WORDS.has(pw ?? '')) return false;
+			if (w === 'from' && pw === 'delete') return false;
+			return true;
+		});
+		const l0 = lineOf(q.first);
+		let rule: string;
+		if (breaks.some(startsLine)) rule = 'break-clause';
+		else if (l0 === lines.of(toks[end].end) && lines.end(l0) - lines.starts[l0] > opt.width && breaks.length) rule = 'break-long';
+		else continue;
+		for (const k of breaks) breakBefore(k, rule);
+		/* UNION ALL SELECT */
+		for (const k of q.clauses) {
+			const w = word(toks[k]);
+			if (w !== 'union' && w !== 'intersect' && w !== 'except') continue;
+			let j = k + 1;
+			if (word(toks[j]) === 'all' || word(toks[j]) === 'distinct') j++;
+			if (word(toks[j]) === 'select' && lineOf(j) !== lines.of(toks[j - 1].end)) {
+				edits.push({ start: toks[j - 1].end, end: toks[j].start, text: ' ', rule: 'union-select' });
+			}
+		}
+		/* WHERE and HAVING conditions, one per line */
+		const byClause = new Map<number, number[]>();
+		for (const c of q.conds) {
+			if (!byClause.has(c.clause)) byClause.set(c.clause, []);
+			byClause.get(c.clause)!.push(c.at);
+		}
+		for (const [w, conds] of byClause) {
+			const n = toks[w + 1];
+			if (n && n.kind !== 'comment' && lines.of(n.start) === lineOf(w)) edits.push({ start: toks[w].end, end: n.start, text: '\n', rule: 'break-conditions' });
+			for (const c of conds) breakBefore(c, 'break-conditions');
+		}
+	}
+	return edits;
 }
 
 function indentPass(text: string, opt: FormatOptions): Edit[] {
@@ -900,6 +1016,63 @@ export function equivalent(a: string, b: string): string | undefined {
 	return undefined;
 }
 
+export interface Hunk {
+	/** lines [start, end) of the old text ... */
+	start: number;
+	end: number;
+	/** ... become these */
+	lines: string[];
+}
+
+/** the line hunks that turn a into b (Myers' diff over lines) */
+export function lineHunks(a: string, b: string): Hunk[] {
+	const A = a.split('\n');
+	const B = b.split('\n');
+	/* common head and tail first: formatting changes are local */
+	let h = 0;
+	while (h < A.length && h < B.length && A[h] === B[h]) h++;
+	let t = 0;
+	while (t < A.length - h && t < B.length - h && A[A.length - 1 - t] === B[B.length - 1 - t]) t++;
+	const X = A.slice(h, A.length - t);
+	const Y = B.slice(h, B.length - t);
+	const n = X.length, m = Y.length, max = n + m;
+	const v = new Int32Array(2 * max + 2);
+	const trace: Int32Array[] = [];
+	let found = max === 0;
+	for (let d = 0; d <= max && !found; d++) {
+		trace.push(v.slice());
+		for (let k = -d; k <= d; k += 2) {
+			let x = (k === -d || (k !== d && v[max + k - 1] < v[max + k + 1])) ? v[max + k + 1] : v[max + k - 1] + 1;
+			let y = x - k;
+			while (x < n && y < m && X[x] === Y[y]) { x++; y++; }
+			v[max + k] = x;
+			if (x >= n && y >= m) { found = true; break; }
+		}
+	}
+	/* walk back: which lines of X and Y are kept */
+	const keepX = new Uint8Array(n), keepY = new Uint8Array(m);
+	let x = n, y = m;
+	for (let d = trace.length - 1; d >= 0 && (x > 0 || y > 0); d--) {
+		const vv = trace[d];
+		const k = x - y;
+		const prevK = (k === -d || (k !== d && vv[max + k - 1] < vv[max + k + 1])) ? k + 1 : k - 1;
+		const px = vv[max + prevK];
+		const py = px - prevK;
+		while (x > px && y > py) { x--; y--; keepX[x] = 1; keepY[y] = 1; }
+		if (d > 0) { x = px; y = py; }
+	}
+	const out: Hunk[] = [];
+	let i = 0, j = 0;
+	while (i < n || j < m) {
+		if (i < n && j < m && keepX[i] && keepY[j]) { i++; j++; continue; }
+		const s = i, sj = j;
+		while (i < n && !keepX[i]) i++;
+		while (j < m && !keepY[j]) j++;
+		out.push({ start: h + s, end: h + i, lines: Y.slice(sj, j) });
+	}
+	return out;
+}
+
 /** the lines that differ between a text and its formatted version (same number of lines), without line ends */
 export function changedLines(before: string, after: string): { line: number; before: string; after: string }[] {
 	const a = before.split('\n');
@@ -925,6 +1098,7 @@ export function format(text: string, opt: FormatOptions = DEFAULT_OPTIONS): Form
 		run('and-or', andOrPass);
 		run('case', casePass);
 		run('spacing', spacingPass);
+		run('break', s => breakPass(s, opt));
 		run('indent', s => indentPass(s, opt));
 		run('trailing', trailingPass);
 	} catch (e) {
@@ -932,6 +1106,5 @@ export function format(text: string, opt: FormatOptions = DEFAULT_OPTIONS): Form
 	}
 	const diff = equivalent(text, cur);
 	if (diff) return { text, passes, error: `refused, the result would change the code: ${diff}` };
-	if (cur.split('\n').length !== text.split('\n').length) return { text, passes, error: 'refused: the result has a different number of lines' };
 	return { text: cur, passes };
 }

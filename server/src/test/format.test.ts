@@ -96,7 +96,8 @@ $$ LANGUAGE sql STABLE;`,
   _id BIGINT,
   size OUT INT) RETURNS INT AS
 $$
-  SELECT size FROM widget
+  SELECT size
+  FROM widget
   WHERE id = _id;
 $$ LANGUAGE SQL STABLE;`);
 
@@ -207,6 +208,43 @@ $code$;`);
 	same('a parameter named like a type is not upper cased',
 		`CREATE FUNCTION f(name text, OUT date date) AS $$ BEGIN END; $$ LANGUAGE plpgsql;`,
 		`CREATE FUNCTION f(name TEXT, OUT date DATE) AS $$ BEGIN END; $$ LANGUAGE PLPGSQL;`);
+
+	same('a query already split: a clause per line, SELECT joins UNION ALL, conditions one per line',
+		`SELECT
+  a,
+  b
+FROM foo UNION ALL
+
+
+SELECT c FROM bar WHERE x != y AND z BETWEEN 1 AND 2 having(true);`,
+		`SELECT
+  a,
+  b
+FROM foo
+UNION ALL SELECT c
+FROM bar
+WHERE
+  x != y
+  AND z BETWEEN 1 AND 2
+HAVING(true);`);
+
+	same('a query on one line that fits is left alone', `SELECT a FROM t WHERE x = 1 AND y = 2;`, `SELECT a FROM t WHERE x = 1 AND y = 2;`);
+
+	same('a subquery on one line is left alone inside a split query',
+		`SELECT a
+FROM t WHERE EXISTS (SELECT 1 FROM u WHERE u.a = t.a AND u.b = 1);`,
+		`SELECT a
+FROM t
+WHERE EXISTS (SELECT 1 FROM u WHERE u.a = t.a AND u.b = 1);`);
+
+	same('a query on one line too long for the width is split',
+		`SELECT widget_identifier, widget_description FROM widget_catalog WHERE widget_identifier > 100 AND active ORDER BY 1;`,
+		`SELECT widget_identifier, widget_description
+FROM widget_catalog
+WHERE
+  widget_identifier > 100
+  AND active
+ORDER BY 1;`);
 
 	/* the check: only whitespace and the case of unquoted words may change */
 	check(equivalent('SELECT a - -1;', 'select A - -1;') === undefined, 'case and spacing are equivalent', null);

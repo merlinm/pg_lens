@@ -42,7 +42,7 @@ import { DocumentModel } from './core/document';
 import { Features, ItemKind, SemanticToken, TOKEN_MODIFIERS, TOKEN_TYPES } from './core/features';
 import { Loc } from './core/model';
 import { syntaxReady } from './core/syntax';
-import { changedLines, format } from './core/format';
+import { format, lineHunks } from './core/format';
 import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -383,8 +383,7 @@ connection.languages.semanticTokens.on(params => {
 
 /*
  * Formatting: the whole document is formatted, and only changed lines are
- * sent back (a range keeps the changes to its lines).  The formatter keeps
- * line breaks, so line N of the result is line N of the document.
+ * sent back, as line hunks; a range keeps the hunks that touch its lines.
  */
 function formatEdits(doc: TextDocument, range?: { start: number; end: number }): TextEdit[] {
 	try {
@@ -394,9 +393,21 @@ function formatEdits(doc: TextDocument, range?: { start: number; end: number }):
 			void connection.window.showWarningMessage(`PG Lens didn't format ${path.basename(doc.uri)}: ${r.error}`);
 			return [];
 		}
-		return changedLines(text, r.text)
-			.filter(c => !range || (c.line >= range.start && c.line <= range.end))
-			.map(c => TextEdit.replace({ start: { line: c.line, character: 0 }, end: { line: c.line, character: c.before.length } }, c.after));
+		const old = text.split('\n');
+		const last = old.length - 1;
+		return lineHunks(text, r.text)
+			.filter(h => !range || (h.start <= range.end && Math.max(h.end - 1, h.start) >= range.start))
+			.map(h => {
+				if (h.end <= last) {
+					return TextEdit.replace({ start: { line: h.start, character: 0 }, end: { line: h.end, character: 0 } },
+						h.lines.map(l => l + '\n').join(''));
+				}
+				/* the hunk reaches the last line, which has no line end */
+				if (!h.lines.length && h.start > 0) {
+					return TextEdit.replace({ start: { line: h.start - 1, character: old[h.start - 1].length }, end: { line: last, character: old[last].length } }, '');
+				}
+				return TextEdit.replace({ start: { line: h.start, character: 0 }, end: { line: last, character: old[last].length } }, h.lines.join('\n'));
+			});
 	} catch (e) {
 		log(`formatting: ${(e as Error).stack}`);
 		return [];

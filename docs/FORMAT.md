@@ -23,8 +23,8 @@ Strings, quoted identifiers and dollar-quoted strings are never touched.
 Function bodies (`CREATE FUNCTION ... AS $$`, `DO $$`) are formatted as SQL
 or PL/pgSQL.
 
-Line breaks are kept, except that a trailing AND / OR moves to the start of
-the next line. Formatting twice changes nothing.
+Line breaks are kept, except in queries (below) and that a trailing AND / OR
+moves to the start of the next line. Formatting twice changes nothing.
 
 ## The style
 
@@ -52,14 +52,21 @@ There is one style for now, with two-space indentation:
   statements one level under BEGIN, THEN, ELSE and LOOP.
 - **Comments** on their own line take the indentation of the code after
   them. A block comment moves as a whole.
+- **Line breaks in queries:** a query written on one line stays on one line
+  if it fits the width (100 columns). A query already written over several
+  lines, or one too long for the width, puts each clause on its own line:
+  FROM, JOIN, WHERE, GROUP BY, ORDER BY, HAVING, WINDOW, UNION, RETURNING,
+  ON CONFLICT. The SELECT after UNION [ALL] stays on its line. A WHERE or
+  HAVING with several conditions puts them one per line, AND / OR leading.
+  Each subquery decides for itself.
 
-Not done yet: breaking long lines, and other styles.
+Not done yet: breaking long lines other than queries, and other styles.
 
 ## How it works
 
-`server/src/core/format.ts` runs five passes, each a list of edits tagged
-with the rule that made it: AND / OR placement, case, spacing, indentation
-and trailing whitespace. Indentation follows a stack of open constructs
+`server/src/core/format.ts` runs six passes, each a list of edits tagged
+with the rule that made it: AND / OR placement, case, spacing, line breaks,
+indentation and trailing whitespace. Indentation follows a stack of open constructs
 (statements, clauses, parentheses, CASE, PL/pgSQL blocks), driven by tokens
 rather than the parse tree, so unfinished code still formats. Keywords are
 told from identifiers with tree-sitter where it parses cleanly, and from
