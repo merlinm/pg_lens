@@ -83,6 +83,21 @@ const CASES: Case[] = [
 		exactly: ['payment_id', 'account_id', 'amount', 'memo'],
 	},
 	{
+		name: 'DELETE alias',
+		text: `DELETE FROM app.payment p WHERE p.|`,
+		exactly: ['payment_id', 'account_id', 'amount', 'memo'],
+	},
+	{
+		name: 'DELETE ... USING: both aliases',
+		text: `DELETE FROM app.payment p USING app.account a WHERE p.account_id = a.|`,
+		exactly: ['account_id', 'name', 'created'],
+	},
+	{
+		name: 'a column definition list names the columns',
+		text: `SELECT d.| FROM app.account t CROSS JOIN LATERAL jsonb_to_record(t.name::jsonb) AS d(a int, b text)`,
+		exactly: ['a', 'b'],
+	},
+	{
 		name: 'ALTER TABLE ADD COLUMN reaches the table',
 		text: `SELECT p.| FROM app.payment p`,
 		expect: ['memo'],

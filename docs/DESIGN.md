@@ -62,8 +62,9 @@ clauses, `name OUT type` arguments). So:
   statement, then each SQL statement in a body, then each PL/pgSQL body as a
   whole for control flow (`END IFF`). One typo costs one statement, and the
   rest of the file is still checked. On a production codebase of about 180
-  files, tree-sitter wrongly flags 16% of the SQL in function bodies; the real parser flags none, and the six
-  errors it reports across 180 files are all real.
+  files, tree-sitter still flags about 1% of the SQL in function bodies that
+  is fine; the real parser flags none, and the six errors it reports across
+  180 files are all real.
 
 Fragments are parsed with small masks that keep offsets intact: `PERFORM`
 becomes `SELECT `, a `SELECT ... INTO x` clause becomes spaces, `CREATE TEMP
@@ -176,19 +177,25 @@ These are rough-version numbers, on a production codebase of 179 files and
 - **Indexing:** about 0.35 s, finding 456 relations and 3,172 functions.
 - **Diagnostics:** about 2.4 s for every file, covering 3,558 routines. That's
   6 syntax errors, all real, and no false ones.
-- **False hints:** 56 "not defined in the workspace" hints, mostly where the
-  grammar misreads a statement.
+- **False hints:** 27 "not defined in the workspace" hints, nearly all for
+  a schema the workspace really doesn't define.
 - **Completion benchmark:** take every `alias.member` reference inside a
   function body, delete everything after the dot, and ask for completions.
-  The original member is offered **952 of 1,204 times (79%)**, up from
-  917 before provider sets.
+  The original member is offered **1,006 of 1,204 times (84%)**, up from
+  917 before provider sets and 952 before the grammar fixes below.
 - **Provider discrepancies:** real ones, in adapter views that had fallen
   behind their siblings (a missing column, or an unaliased source column
   where the others use the standard name).
 
 Most of the misses are:
-- **Grammar gaps:** `JSON_TABLE`/`XMLTABLE` `COLUMNS`, `FULL JOIN` variants,
-  and some `UPDATE ... FROM` shapes.
+- **Grammar gaps**, fewer now: the fork at
+  [merlinm/tree-sitter-sql](https://github.com/merlinm/tree-sitter-sql) adds
+  PostgreSQL's `DISTINCT ON`, `ON CONFLICT` targets, named arguments,
+  `DELETE` aliases and `USING`, `(expr).field`, `extract`/`substring`/`trim`
+  with `FROM`, `WITH ORDINALITY`, column definition lists, row locking,
+  `AT TIME ZONE`, `HAVING` without `GROUP BY`, and an empty select list.
+  What's left is rarer: `XMLSERIALIZE`, `JSON_TABLE`/`XMLTABLE` `COLUMNS`,
+  and a few operator and parameter shapes.
 - **Dynamic SQL** (`EXECUTE format(...)`): out of reach by design.
 
 ## Not done yet

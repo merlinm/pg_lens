@@ -116,7 +116,7 @@ function at(marked: string): { model: DocumentModel; offset: number; text: strin
 		'the outlier provider is noted where it is defined; the majority is quiet', got);
 }
 
-/* DISTINCT ON: the grammar reads ON (a) * FROM ... as a product unless it's blanked */
+/* DISTINCT ON (...) * is a star, not ON (a) * FROM ... as a product */
 {
 	const c = new Catalog();
 	c.update('file:///d.sql', 'CREATE VIEW d.v AS SELECT DISTINCT ON (a, (b)) * FROM (SELECT 1 AS a, 2 AS b) q;');

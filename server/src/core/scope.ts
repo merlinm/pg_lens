@@ -33,29 +33,6 @@ export interface Binding {
 }
 
 /** a fragment of the document, parsed; maps tree offsets back to the document */
-/**
- * DISTINCT ON (...) -> DISTINCT, blanked to the same length: the grammar
- * doesn't know it (it reads ON (a) * FROM ... as a product), and the
- * expressions don't change what the query returns.  Not when the cursor is
- * in them, where completion needs them parsed.
- */
-function blankDistinctOn(s: string, cursor: number): string {
-	const re = /\bdistinct\s+on\s*\(/gi;
-	let m: RegExpExecArray | null;
-	while ((m = re.exec(s))) {
-		const on = m.index + m[0].toLowerCase().indexOf('on', 8);
-		let depth = 1;
-		let k = m.index + m[0].length;
-		for (; k < s.length && depth; k++) {
-			if (s[k] === '(') depth++;
-			else if (s[k] === ')') depth--;
-		}
-		if (depth || (cursor >= on && cursor <= k)) continue;
-		s = s.slice(0, on) + ' '.repeat(k - on) + s.slice(k);
-	}
-	return s;
-}
-
 export class ParsedFragment {
 	readonly text: string;
 	readonly prefixLen: number;
@@ -72,7 +49,7 @@ export class ParsedFragment {
 				if (p >= 0 && p < body.length) body[p] = m.text[k];
 			}
 		}
-		let s = blankDistinctOn(body.join(''), cursor ? cursor.offset - frag.start : -1);
+		let s = body.join('');
 		if (cursor) {
 			const a = cursor.wordStart - frag.start;
 			const b = cursor.offset - frag.start;
@@ -186,14 +163,15 @@ export class Scope {
 			else if (n.type === 'relation') {
 				const b = this.relationBinding(n, ctes);
 				if (b) out.push(b);
-			} else if (n.type === 'join' || n.type === 'lateral_join' || n.type === 'cross_join') {
+			} else if (n.type === 'join' || n.type === 'lateral_join' || n.type === 'cross_join' || n.type === 'lateral_cross_join') {
 				const rels = childrenOfType(n, 'relation');
 				if (rels.length) for (const r of rels) { const b = this.relationBinding(r, ctes); if (b) out.push(b); }
 				else { const b = this.relationBinding(n, ctes); if (b) out.push(b); }
 			} else if (n.type === 'object_reference' && ['from', 'insert', 'update', 'delete'].includes(parent.type)) {
-				/* DELETE FROM t x / INSERT INTO t: an alias the grammar leaves in an ERROR */
+				/* DELETE FROM t x / INSERT INTO t: the alias is the next identifier, or one the grammar leaves in an ERROR */
 				const next = nodes[k + 1];
-				const alias = next?.type === 'ERROR' && /^\s*[A-Za-z_]\w*\s*$/.test(next.text) ? next : undefined;
+				const alias = next?.type === 'identifier'
+					|| (next?.type === 'ERROR' && /^\s*[A-Za-z_]\w*\s*$/.test(next.text)) ? next : undefined;
 				const b = this.referenceBinding(n, alias, ctes);
 				if (b) out.push(b);
 			}
