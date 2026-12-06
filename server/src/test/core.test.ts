@@ -554,6 +554,44 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* trigger functions: NEW / OLD are rows of the table CREATE TRIGGER puts them on */
+		const text = `CREATE TABLE app.widget_lease (lease_id INT, ended DATE);
+CREATE FUNCTION app.widget_lease_events() RETURNS TRIGGER AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND new.ended IS DISTINCT FROM old.ended THEN
+    PERFORM 1 WHERE new.lease_id > 0 AND new.endd IS NULL;
+  END IF;
+  RETURN new;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER widget_lease_events AFTER UPDATE ON app.widget_lease
+  FOR EACH ROW EXECUTE FUNCTION app.widget_lease_events();
+CREATE FUNCTION app.widget_generic() RETURNS TRIGGER AS $$
+BEGIN
+  PERFORM 1 WHERE new.anything IS NULL;
+  RETURN new;
+END;
+$$ LANGUAGE plpgsql;`;
+		const local = new Catalog(catalog);
+		local.update('file:///trig.sql', text);
+		const f = new Features(local);
+		const model = new DocumentModel('file:///trig.sql', text);
+		const toks = f.semanticTokens(model);
+		const at = (needle: string) => toks.find(t => t.start === text.indexOf(needle))?.type ?? 'none';
+		const got = ['TG_OP', 'new.ended', 'ended IS DISTINCT', 'lease_id > 0'].map(n => `${n}:${at(n)}`);
+		report(JSON.stringify(got) === JSON.stringify(['TG_OP:variable', 'new.ended:variable', 'ended IS DISTINCT:property', 'lease_id > 0:property']),
+			'trigger function: NEW / OLD columns and TG_ variables are coloured', JSON.stringify(got));
+		const hover = f.resolve(model, text.indexOf('new.ended') + 1);
+		report(!!hover && hover.info === 'trigger row NEW: app.widget_lease' && hover.loc?.start === text.indexOf('widget_lease ('),
+			'trigger function: NEW goes to the table it is attached to', JSON.stringify(hover));
+		const cut = text.slice(0, text.indexOf('lease_id > 0'));
+		const labels = new Features(local).complete(new DocumentModel('file:///trig.sql', cut + text.slice(text.indexOf('lease_id > 0'))), cut.length).map(i => i.label);
+		report(labels.includes('lease_id') && labels.includes('ended'), 'trigger function: completion after NEW. offers the table\'s columns', JSON.stringify(labels));
+		const warn = f.diagnostics(model).filter(d => /which (NEW|OLD)/.test(d.message)).map(d => text.slice(d.start, d.end));
+		report(JSON.stringify(warn) === '["endd"]', 'trigger function: NEW.typo is a warning when attached, quiet when not', JSON.stringify(warn));
+	}
+
+	{
 		/* (v).col.field: a row variable, its composite column, that type's field */
 		const text = `CREATE TYPE app.widget_args_t AS (flow_args JSONB, node TEXT);
 CREATE TABLE app.widget_tracker (task_id INT, args app.widget_args_t);

@@ -32,7 +32,8 @@ export interface Fragment {
 export interface PlVar {
 	name: string;
 	type?: string;
-	kind: 'param' | 'declare' | 'for' | 'alias';
+	/** trigger: NEW, OLD and TG_*, which a trigger function has without declaring them */
+	kind: 'param' | 'declare' | 'for' | 'alias' | 'trigger';
 	loc: Loc;
 	visible: { start: number; end: number };
 	/** FOR r IN <query> LOOP: the query, for r's columns */
@@ -632,6 +633,12 @@ class BodyReader {
 	}
 }
 
+const TRIGGER_VARS: [string, string | undefined][] = [
+	['new', undefined], ['old', undefined], ['tg_name', 'name'], ['tg_when', 'text'], ['tg_level', 'text'],
+	['tg_op', 'text'], ['tg_relid', 'oid'], ['tg_relname', 'name'], ['tg_table_name', 'name'],
+	['tg_table_schema', 'name'], ['tg_nargs', 'integer'], ['tg_argv', 'text[]'],
+];
+
 export function analyzeBody(doc: string, uri: string, f: FunctionDef): BodyAnalysis {
 	const params: PlVar[] = [];
 	if (f.body) {
@@ -644,6 +651,12 @@ export function analyzeBody(doc: string, uri: string, f: FunctionDef): BodyAnaly
 		});
 	}
 	if (!f.body) return { vars: params, fragments: [] };
+
+	/* a trigger function's own variables: NEW and OLD are rows of the table it's attached to */
+	if (f.returns?.toLowerCase() === 'trigger') {
+		const visible = { start: f.body.start, end: f.body.end };
+		for (const [name, type] of TRIGGER_VARS) params.push({ name, type, kind: 'trigger', loc: f.loc, visible });
+	}
 
 	if (f.language === 'sql') {
 		const toks = significant(lex(doc.slice(f.body.start, f.body.end), f.body.start, false));

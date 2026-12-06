@@ -6,7 +6,7 @@
  * from builtins.ts, standing in for pg_catalog.
  */
 
-import { Column, FileIndex, ForeignImport, FunctionDef, Relation, qualified } from './model';
+import { Column, FileIndex, ForeignImport, FunctionDef, Relation, TriggerDef, qualified } from './model';
 import { indexFile } from './indexer';
 import { BUILTIN_FUNCTIONS } from './builtins';
 
@@ -20,6 +20,7 @@ export class Catalog {
 	private order: string[] | undefined;
 	private relations = new Map<string, Relation[]>();      // by bare name
 	private functions = new Map<string, FunctionDef[]>();   // by bare name
+	private triggers: TriggerDef[] = [];
 	private dirty = true;
 	private resolving = new Set<Relation>();
 	/* provider sets, by their members; rebuilt with the catalog */
@@ -104,6 +105,7 @@ export class Catalog {
 		if (!this.dirty) return;
 		this.relations.clear();
 		this.functions.clear();
+		this.triggers = [];
 		this.sets.clear();
 		const byQualified = new Map<string, Relation>();
 		for (const r of this.foreign) byQualified.set(qualified(r.schema ?? 'public', r.name), { ...r, columns: [...r.columns] });
@@ -118,6 +120,7 @@ export class Catalog {
 				list.push(fn);
 				this.functions.set(fn.name, list);
 			}
+			if (f.triggers) this.triggers.push(...f.triggers);
 			for (const a of f.additions) {
 				const target = byQualified.get(qualified(a.schema ?? 'public', a.table))
 					?? [...byQualified.values()].find(r => r.name === a.table && (!a.schema || r.schema === a.schema));
@@ -260,6 +263,29 @@ export class Catalog {
 		if (this.parent) return this.parent.functionsNamed(name, schema);
 		if (schema) return [];
 		return BUILTIN_FUNCTIONS.filter(f => f.name === name);
+	}
+
+	/**
+	 * The tables a trigger function is attached to (CREATE TRIGGER ... ON t
+	 * ... EXECUTE FUNCTION f), one each.  Empty when it's attached nowhere in
+	 * the workspace (by dynamic SQL, say).
+	 */
+	triggerTables(fn: { schema?: string; name: string }): Relation[] {
+		this.build();
+		const out: Relation[] = [];
+		const all = this.parent ? [...this.triggers, ...this.parent.allTriggers()] : this.triggers;
+		for (const t of all) {
+			/* an unqualified name on either side may reach the other through search_path */
+			if (t.function.name !== fn.name || (t.function.schema && fn.schema && t.function.schema !== fn.schema)) continue;
+			const r = this.relation(t.table.name, t.table.schema);
+			if (r && !out.includes(r)) out.push(r);
+		}
+		return out;
+	}
+
+	private allTriggers(): TriggerDef[] {
+		this.build();
+		return this.parent ? [...this.triggers, ...this.parent.allTriggers()] : this.triggers;
 	}
 
 	allFunctions(schema?: string): FunctionDef[] {

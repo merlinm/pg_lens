@@ -6,7 +6,7 @@
 import { identName, lex, significant, Token } from './lexer';
 import { split } from './splitter';
 import { parseFunctionHeader } from './plpgsql';
-import { Column, ColumnAddition, FileIndex, ForeignImport, FunctionDef, Relation } from './model';
+import { Column, ColumnAddition, FileIndex, ForeignImport, FunctionDef, Relation, TriggerDef } from './model';
 
 const TABLE_ELEMENT_KEYWORDS = new Set(['constraint', 'primary', 'unique', 'check', 'foreign', 'exclude', 'like']);
 const COLUMN_STOP = new Set(['not', 'null', 'default', 'primary', 'unique', 'check', 'references', 'constraint',
@@ -157,6 +157,7 @@ function indexStatements(uri: string, masked: string, initial: { tokens: Token[]
 	const relations: Relation[] = [];
 	const functions: FunctionDef[] = [];
 	const additions: ColumnAddition[] = [];
+	const triggers: TriggerDef[] = [];
 
 	const queue = [...initial];
 	for (let q = 0; q < queue.length; q++) {
@@ -171,6 +172,19 @@ function indexStatements(uri: string, masked: string, initial: { tokens: Token[]
 			continue;
 		}
 		if (identName(s[0]) === 'create') {
+			/* CREATE [OR REPLACE] [CONSTRAINT] TRIGGER name ... ON table ... EXECUTE FUNCTION|PROCEDURE f(...) */
+			const ti = skipWords(s, 1, ['or', 'replace', 'constraint']);
+			if (identName(s[ti]) === 'trigger') {
+				const on = s.findIndex((t, k) => k > ti + 1 && identName(t) === 'on');
+				const ex = s.findIndex((t, k) => k > on && identName(t) === 'execute');
+				const kw = identName(s[ex + 1]);
+				if (on > 0 && ex > 0 && (kw === 'function' || kw === 'procedure')) {
+					const table = objectName(s, on + 1);
+					const fn = objectName(s, ex + 2);
+					if (table.name && fn.name) triggers.push({ table: { schema: table.schema, name: table.name }, function: { schema: fn.schema, name: fn.name } });
+				}
+				continue;
+			}
 			const fn = parseFunctionHeader(masked, uri, s);
 			if (fn) {
 				functions.push(fn);
@@ -294,5 +308,5 @@ function indexStatements(uri: string, masked: string, initial: { tokens: Token[]
 			}
 		}
 	}
-	return { uri, relations, functions, additions };
+	return triggers.length ? { uri, relations, functions, additions, triggers } : { uri, relations, functions, additions };
 }

@@ -96,6 +96,13 @@ export interface FileIndex {
 	functions: FunctionDef[];
 	additions: ColumnAddition[];
 	imports?: ForeignImport[];
+	triggers?: TriggerDef[];
+}
+
+/** CREATE TRIGGER ... ON table ... EXECUTE FUNCTION function(): NEW and OLD in it are rows of the table */
+export interface TriggerDef {
+	table: { schema?: string; name: string };
+	function: { schema?: string; name: string };
 }
 
 export function qualified(schema: string | undefined, name: string): string {

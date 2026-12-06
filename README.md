@@ -26,7 +26,8 @@ database connection.
   hide the rest of the file.
 - **PL/pgSQL is a first-class citizen.** Parameters, `DECLARE` variables,
   record fields from `FOR` loops and `SELECT INTO`, `PERFORM`, `RETURN
-  QUERY`, and functions inside `DO` blocks.
+  QUERY`, and functions inside `DO` blocks. In a trigger function, `NEW`
+  and `OLD` are rows of the table `CREATE TRIGGER` attaches it to.
 - **One catalog per database.** A project with several databases can list
   each one's files in a manifest, in deploy order. Each file then sees only
   what its own database defines, not everything in the repository.

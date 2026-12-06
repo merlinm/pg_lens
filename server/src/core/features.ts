@@ -188,7 +188,19 @@ export class Features {
 		};
 	}
 
+	/**
+	 * NEW and OLD in a trigger function: the columns of the table it's
+	 * attached to, or of each (first definition of a name wins)
+	 */
+	private triggerRows(routine: Routine | undefined): { tables: Relation[]; columns: Column[] } {
+		const tables = routine ? this.catalog.triggerTables({ schema: routine.def.schema, name: routine.def.name }) : [];
+		const columns: Column[] = [];
+		for (const t of tables) for (const c of t.columns) if (!columns.some(x => x.name === c.name)) columns.push(c);
+		return { tables, columns };
+	}
+
 	private varColumns(model: DocumentModel, v: PlVar, ctx?: Context, offset?: number): Column[] {
+		if (v.kind === 'trigger') return v.name === 'new' || v.name === 'old' ? this.triggerRows(ctx?.routine).columns : [];
 		let query = v.query;
 		/* a record filled by SELECT ... INTO r: that query's columns */
 		if (!query && ctx?.routine && offset !== undefined && (v.type === 'record' || !this.catalog.typeColumns(v.type))) {
@@ -479,6 +491,16 @@ export class Features {
 			if (f) return { loc: f.loc, info: this.signature(f) };
 		}
 		const v = ctx.vars.find(x => x.name === name);
+		if (v?.kind === 'trigger' && (v.name === 'new' || v.name === 'old')) {
+			/* NEW / OLD: the row of the table the trigger is on */
+			const { tables } = this.triggerRows(ctx.routine);
+			const on = tables.map(t => (t.schema ? t.schema + '.' : '') + t.name);
+			return {
+				loc: tables.length === 1 ? tables[0].loc : undefined, locs: tables.length > 1 ? tables.map(t => t.loc!).filter(Boolean) : undefined,
+				info: `trigger row ${v.name.toUpperCase()}: ${on.length ? on.join(', ') : 'the trigger\'s table (not attached in the workspace)'}`,
+			};
+		}
+		if (v?.kind === 'trigger') return { info: `trigger variable ${v.name.toUpperCase()}${v.type ? ': ' + v.type : ''}` };
 		if (v) return { loc: v.loc, info: `${v.kind === 'param' ? 'parameter' : 'variable'} ${v.name}${v.type ? ': ' + v.type : ''}` };
 
 		/*
@@ -885,6 +907,32 @@ export class Features {
 			});
 		}
 		out.push(...this.providerDiagnostics(model));
+		out.push(...this.triggerDiagnostics(model));
+		return out;
+	}
+
+	/**
+	 * NEW.x / OLD.x in a trigger function attached somewhere in the
+	 * workspace, where no table it's attached to has x.  Quiet when it's
+	 * attached nowhere: the table isn't known.
+	 */
+	private triggerDiagnostics(model: DocumentModel): Diagnostic[] {
+		const out: Diagnostic[] = [];
+		for (const r of model.routines) {
+			if (r.def.returns?.toLowerCase() !== 'trigger' || !r.def.body) continue;
+			const { tables, columns } = this.triggerRows(r);
+			if (!tables.length) continue;
+			const names = tables.map(t => t.name).join(', ');
+			const toks = significant(lex(model.split.masked.slice(r.def.body.start, r.def.body.end), r.def.body.start, false));
+			for (let k = 0; k + 2 < toks.length; k++) {
+				const row = identName(toks[k]);
+				if ((row !== 'new' && row !== 'old') || toks[k + 1].text !== '.' || toks[k - 1]?.text === '.') continue;
+				const col = toks[k + 2];
+				const name = identName(col);
+				if (!name || columns.some(c => c.name === name)) continue;
+				out.push({ start: col.start, end: col.end, severity: 'warning', message: `${name}: not a column of ${names}, which ${row.toUpperCase()} is a row of` });
+			}
+		}
 		return out;
 	}
 
