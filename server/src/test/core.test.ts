@@ -554,6 +554,31 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* REFERENCES t (a, b) names t's columns; quoted names are identifiers */
+		const text = `CREATE TABLE app.parent_load ("LoadID" TEXT, posted DATE);
+CREATE TABLE app.child_load (
+  "LoadID" TEXT,
+  posted DATE,
+  parent_ref TEXT REFERENCES app.parent_load ("LoadID"),
+  FOREIGN KEY ("LoadID", posted) REFERENCES app.parent_load ("LoadID", posted, nosuch)
+);
+SELECT "LoadID" FROM app.child_load;`;
+		const local = new Catalog(catalog);
+		local.update('file:///fk.sql', text);
+		const f = new Features(local);
+		const model = new DocumentModel('file:///fk.sql', text);
+		const toks = f.semanticTokens(model);
+		const nth = (needle: string, k: number) => { let i = -1; for (let j = 0; j <= k; j++) i = text.indexOf(needle, i + 1); return i; };
+		const at = (needle: string, k = 0) => toks.find(t => t.start === nth(needle, k))?.type ?? 'none';
+		const got = [at('"LoadID")', 0), at('"LoadID", posted, nosuch'), at('posted, nosuch'), at('nosuch'), at('"LoadID" FROM')];
+		report(JSON.stringify(got) === JSON.stringify(['property', 'property', 'property', 'none', 'property']),
+			'REFERENCES: columns of the referenced table; a missing one stays plain', JSON.stringify(got));
+		const r = f.resolve(model, nth('posted, nosuch', 0) + 1);
+		report(!!r && r.info.startsWith('column parent_load.posted') && !!r.loc && r.loc.start < text.indexOf('child_load'),
+			'REFERENCES: definition goes to the referenced table\'s column', JSON.stringify(r));
+	}
+
+	{
 		/* CALL, and a table as a variable's or argument's type */
 		const text = `CREATE PROCEDURE app.p(_a app.account) AS $$
 DECLARE

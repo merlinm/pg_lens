@@ -11,6 +11,13 @@ import { Node, ancestors, field, firstChildOfType, identText, walk } from './ts'
 import { checkPlpgsql, checkSql } from './syntax';
 import { Routine } from './document';
 
+/** a column of REFERENCES t (a, b): the reference to t */
+function referencedTable(column: Node): Node | undefined {
+	let p = column.previousNamedSibling;
+	while (p?.type === 'column') p = p.previousNamedSibling;
+	return p?.type === 'object_reference' && p.previousNamedSibling?.type === 'keyword_references' ? p : undefined;
+}
+
 export type ItemKind = 'column' | 'table' | 'view' | 'type' | 'cte' | 'alias' | 'variable' | 'function' | 'schema' | 'parameter';
 
 export interface Item {
@@ -420,6 +427,15 @@ export class Features {
 		while (/\s/.test(text[after] ?? '')) after++;
 		const isCall = text[after] === '(';
 
+		/* REFERENCES t (a, b): a column of t */
+		const ref = node?.parent?.type === 'column' ? referencedTable(node.parent) : undefined;
+		if (ref) {
+			const r = this.catalog.relation(identText(field(ref, 'name')) ?? '', identText(field(ref, 'schema')));
+			const c = r?.columns.find(x => x.name === name);
+			if (r && c) return { loc: c.loc, info: `column ${r.name}.${c.name}${c.type ? ': ' + c.type : ''}` };
+			return undefined;
+		}
+
 		/* (expr).name */
 		const sel = node?.parent;
 		if (p && node && sel?.type === 'field_selection' && field(sel, 'name')?.id === node.id) {
@@ -660,8 +676,15 @@ export class Features {
 						span(n.namedChildren[0], 'class', { declaration: true });
 						return;
 					case 'column': {
-						/* INSERT INTO t (a, b) and AS t (a, b) */
 						const id = n.namedChildren.find(c => c.type === 'identifier');
+						/* REFERENCES t (a, b): only names that are columns of t */
+						const ref = referencedTable(n);
+						if (ref) {
+							const r = relationNamed(identText(field(ref, 'name')) ?? '', identText(field(ref, 'schema')));
+							if (r && r.columns.some(c => c.name === identText(id))) span(id, 'property');
+							return;
+						}
+						/* INSERT INTO t (a, b) and AS t (a, b) */
 						const list = n.parent;
 						const declares = !!list?.parent && ['relation', 'lateral_cross_join'].includes(list.parent.type);
 						span(id, 'property', { declaration: declares });

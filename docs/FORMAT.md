@@ -67,8 +67,9 @@ There is one style for now, with two-space indentation:
   after each comma: arguments one per line, one level in, the `)` on the
   last. An argument still too long breaks its own outermost call. A call
   already split is left alone, and so is a query in parentheses (the query
-  rules apply). A one-argument call breaks only when it's the outermost and
-  its argument is more than a word.
+  rules apply) and COALESCE (its breaks are the developer's choice). A
+  one-argument call breaks only when it's the outermost and its argument is
+  more than a word.
 - **Split string literals** are left as written, moving only with the line
   before them.
 

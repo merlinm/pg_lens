@@ -969,12 +969,16 @@ function breakPass(text: string, opt: FormatOptions): Edit[] {
  * level in, with the `)` on the last.  An argument line still too long
  * breaks its own outermost call the same way.  A call already split, or
  * with no arguments, is left alone; so are queries in parentheses (the
- * query rules apply to those).  A call with one argument breaks only if it
- * is the outermost one and the argument is more than one word.
+ * query rules apply to those), and COALESCE, which is the developer's
+ * choice.  A call with one argument breaks only if it is the outermost one
+ * and the argument is more than one word.
  */
 
 const NOT_CALLS = new Set(['exists', 'values', 'filter', 'over', 'key', 'if', 'elsif', 'while', 'return', 'raise',
 	'perform', 'query', 'execute']);
+
+/* calls whose line breaks are the developer's choice */
+const LEFT_AS_WRITTEN = new Set(['coalesce']);
 
 function wrapPass(text: string, opt: FormatOptions): Edit[] {
 	const ind = new Indenter(text, opt);
@@ -1028,8 +1032,8 @@ function wrapPass(text: string, opt: FormatOptions): Edit[] {
 			if (toks[p].text !== '(') continue;
 			const c = match.get(p)!;
 			if (c === undefined || c > to) continue;
-			/* a query in parentheses has its own rules: skip over it */
-			if (QUERY_STARTS.has(word(toks[significantAt(toks, p, 1)]) ?? '')) { p = c; continue; }
+			/* a query in parentheses has its own rules, and COALESCE is left as written: skip over them */
+			if (QUERY_STARTS.has(word(toks[significantAt(toks, p, 1)]) ?? '') || LEFT_AS_WRITTEN.has(word(toks[p - 1]) ?? '')) { p = c; continue; }
 			const commas = call(p, outer);
 			if (!commas) continue;
 			breakAfter(p);

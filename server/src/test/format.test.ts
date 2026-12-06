@@ -302,6 +302,10 @@ WHERE x = widget_lookup(
 		`SELECT widget_pretty(
   coalesce(widget_processed_at, now()) - widget_consumed_at) AS widget_run_time;`);
 
+	same('COALESCE in a long line is left as written',
+		`SELECT coalesce(count(*) FILTER (WHERE widget_severity = 'LOW' AND widget_open), 0) AS low_value;`,
+		`SELECT coalesce(count(*) FILTER (WHERE widget_severity = 'LOW' AND widget_open), 0) AS low_value;`);
+
 	same('a long line with a call already split is left alone',
 		`SELECT widget_lookup(
   widget_identifier, widget_description_text_that_is_long, widget_other_thing_also_long);`,
