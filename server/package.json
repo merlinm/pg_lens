@@ -14,7 +14,7 @@
 	"dependencies": {
 		"@maximjov/tree-sitter-sql": "file:../tree-sitter-sql",
 		"dotenv": "^16.5.0",
-		"libpg-query": "^17.1.1",
+		"libpg-query": "^18.3.0",
 		"pg": "^8.16.0",
 		"util": "^0.12.5",
 		"vscode-jsonrpc": "^8.2.1",

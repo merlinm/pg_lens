@@ -8,6 +8,7 @@
 import { Catalog } from '../core/catalog';
 import { DocumentModel } from '../core/document';
 import { Features } from '../core/features';
+import { syntaxReady } from '../core/syntax';
 
 const SCHEMA = `
 CREATE TABLE app.account (
@@ -447,4 +448,4 @@ $$ LANGUAGE plpgsql;`,
 	process.exit(fail ? 1 : 0);
 }
 
-run();
+syntaxReady.then(run);

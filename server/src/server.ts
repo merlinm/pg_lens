@@ -42,6 +42,7 @@ import logger from './parse/util/log';
 import { DocumentModel } from './core/document';
 import { Features, ItemKind } from './core/features';
 import { Loc } from './core/model';
+import { syntaxReady } from './core/syntax';
 import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
 
 const connection = createConnection(ProposedFeatures.all);
@@ -136,7 +137,8 @@ function isConfigFile(uri: string): boolean {
 	return uri.endsWith('/.pglens.json') || workspace.isManifest(uri);
 }
 
-connection.onInitialize((params: InitializeParams) => {
+connection.onInitialize(async (params: InitializeParams) => {
+	await syntaxReady;
 	pullDiagnostics = !!params.capabilities.textDocument?.diagnostic;
 	refreshDiagnostics = !!params.capabilities.workspace?.diagnostics?.refreshSupport;
 	clientConfig = (params.initializationOptions ?? {}) as WorkspaceConfig;

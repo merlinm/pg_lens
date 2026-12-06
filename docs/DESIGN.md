@@ -57,8 +57,9 @@ clauses, `name OUT type` arguments). So:
   top-level statement, or a fragment cut out of a function body. It's used for
   completion, scope, definition and hover, which have to work on code that
   doesn't parse yet.
-- **PostgreSQL's own parser** (libpg_query) reports syntax errors. It stops at
-  the first error, so it's only given one piece at a time: each top-level
+- **PostgreSQL's own parser** (libpg_query, PostgreSQL 18, as WebAssembly)
+  reports syntax errors. It stops at the first error, so it's only given
+  one piece at a time: each top-level
   statement, then each SQL statement in a body, then each PL/pgSQL body as a
   whole for control flow (`END IFF`). One typo costs one statement, and the
   rest of the file is still checked. On a production codebase of about 180

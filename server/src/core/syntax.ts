@@ -5,13 +5,21 @@
  * PL/pgSQL reader cut out of a body.  One typo then costs one statement, not
  * the rest of the file.  It's exact where tree-sitter guesses: on a
  * production codebase it flagged no correct SQL in function bodies, where
- * tree-sitter flagged 16%.
+ * tree-sitter flagged some.
  *
  * Completion and scope stay on tree-sitter, which tolerates unfinished code.
  */
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const pgQuery = require('libpg-query');
+
+/*
+ * The parser is WebAssembly, loaded once; the sync calls below need it
+ * loaded first.  Until then nothing is reported, rather than every
+ * statement failing: the server waits for this before it answers.
+ */
+let ready = false;
+export const syntaxReady: Promise<void> = pgQuery.loadModule().then(() => { ready = true; });
 
 export interface SyntaxError {
 	/** offset into the text checked */
@@ -21,18 +29,19 @@ export interface SyntaxError {
 
 interface PgQueryError {
 	message: string;
-	cursorPosition?: number;
-	context?: string | null;
+	/** cursorPosition is 0-based */
+	sqlDetails?: { cursorPosition?: number };
 }
 
 /** an SQL statement (or several); undefined if it parses */
 export function checkSql(text: string): SyntaxError | undefined {
+	if (!ready) return undefined;
 	try {
-		pgQuery.parseQuerySync(text);
+		pgQuery.parseSync(text);
 		return undefined;
 	} catch (e) {
 		const err = e as PgQueryError;
-		const pos = err.cursorPosition && err.cursorPosition > 0 ? err.cursorPosition - 1 : 0;
+		const pos = err.sqlDetails?.cursorPosition ?? 0;
 		return { offset: Math.min(pos, Math.max(0, text.length - 1)), message: err.message };
 	}
 }
@@ -41,10 +50,11 @@ export function checkSql(text: string): SyntaxError | undefined {
  * A whole CREATE FUNCTION or DO statement, through the PL/pgSQL compiler's
  * grammar.  Only syntax errors are reported: without a database it also
  * rejects record fields it can't see ("x.y is not a known variable").
- * The parser gives no offset, only "near line N" of the body, so the
- * offending token is looked for there.
+ * The parser gives no offset or line, only the token it stopped at, so
+ * the error goes on that token's first appearance in the body.
  */
 export function checkPlpgsql(text: string, bodyStart: number): SyntaxError | undefined {
+	if (!ready) return undefined;
 	try {
 		pgQuery.parsePlPgSQLSync(text);
 		return undefined;
@@ -52,18 +62,11 @@ export function checkPlpgsql(text: string, bodyStart: number): SyntaxError | und
 		const err = e as PgQueryError;
 		if (!/^syntax error/.test(err.message)) return undefined;
 		const token = /at or near "([^"]*)"/.exec(err.message)?.[1];
-		const line = Number(/near line (\d+)/.exec(err.context ?? '')?.[1] ?? '1');
-		/* offset of the body line the error is near */
-		let at = bodyStart;
-		for (let l = 1; l < line && at >= 0; l++) at = text.indexOf('\n', at) + 1;
-		if (at <= 0) at = bodyStart;
 		if (token) {
 			const re = new RegExp(`(^|[^A-Za-z0-9_])(${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![A-Za-z0-9_])`, 'i');
-			const near = re.exec(text.slice(at));
-			if (near) return { offset: at + near.index + near[1].length, message: err.message };
-			const anywhere = re.exec(text.slice(bodyStart));
-			if (anywhere) return { offset: bodyStart + anywhere.index + anywhere[1].length, message: err.message };
+			const found = re.exec(text.slice(bodyStart));
+			if (found) return { offset: bodyStart + found.index + found[1].length, message: err.message };
 		}
-		return { offset: at, message: err.message };
+		return { offset: bodyStart, message: err.message };
 	}
 }
