@@ -105,6 +105,14 @@ export class Catalog {
 				if (target && !target.columns.some(c => c.name === a.column.name)) target.columns.push(a.column);
 			}
 		}
+		/* an aggregate with a FINALFUNC returns what that returns */
+		for (const list of this.functions.values()) {
+			for (const fn of list) {
+				if (!fn.finalfunc) continue;
+				const ff = this.functions.get(fn.finalfunc.name)?.find(f => !fn.finalfunc!.schema || f.schema === fn.finalfunc!.schema);
+				if (ff?.returns) { fn.returns = ff.returns; fn.setof = ff.setof; }
+			}
+		}
 		for (const r of byQualified.values()) {
 			const find = (o: { schema?: string; name: string }) => byQualified.get(qualified(o.schema ?? 'public', o.name))
 				?? [...byQualified.values()].find(x => x.name === o.name && (!o.schema || x.schema === o.schema));

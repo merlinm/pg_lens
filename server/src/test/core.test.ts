@@ -482,6 +482,37 @@ END $$ LANGUAGE plpgsql;`;
 		report(sorted, 'semantic tokens: in order, not overlapping', '');
 	}
 
+	{
+		/* CREATE AGGREGATE, and (expr).field on what it returns */
+		const lib = `CREATE TYPE app.span_t AS (covered DATEMULTIRANGE, overlapped BOOL);
+CREATE FUNCTION app.span_step(s app.span_t, r DATERANGE) RETURNS app.span_t AS $$ SELECT s $$ LANGUAGE sql;
+CREATE AGGREGATE app.span_check(DATERANGE) (SFUNC = app.span_step, STYPE = app.span_t);
+CREATE FUNCTION app.span_final(s app.span_t) RETURNS BOOL AS $$ SELECT s.overlapped $$ LANGUAGE sql;
+CREATE AGGREGATE app.any_overlap(DATERANGE) (SFUNC = app.span_step, STYPE = app.span_t, FINALFUNC = app.span_final);`;
+		const local = new Catalog(catalog);
+		local.update('file:///agg.sql', lib);
+		const f = new Features(local);
+		const agg = local.functionsNamed('span_check')[0];
+		report(agg?.kind === 'aggregate' && agg.returns === 'app.span_t' && agg.args.length === 1,
+			'aggregate: indexed with STYPE as its result', JSON.stringify(agg));
+		report(local.functionsNamed('any_overlap')[0]?.returns === 'bool',
+			'aggregate: a FINALFUNC decides its result', JSON.stringify(local.functionsNamed('any_overlap')[0]));
+
+		const q = `SELECT q.overlapped FROM (SELECT (span_check(r) OVER (ORDER BY a)).overlapped FROM t) q`;
+		const m = new DocumentModel('file:///q.sql', q);
+		const k = q.indexOf(').overlapped') + 2;
+		const hover = f.resolve(m, k + 1);
+		report(hover?.info === 'field overlapped: bool' && hover.loc?.uri === 'file:///agg.sql',
+			'field selection: (aggregate(...) OVER (...)).field resolves', JSON.stringify(hover));
+		const toks = f.semanticTokens(m);
+		const typeAt = (i: number) => toks.find(x => x.start === i)?.type;
+		report(typeAt(q.indexOf('span_check')) === 'function' && typeAt(k) === 'property' && typeAt(q.indexOf('overlapped')) === 'property',
+			'field selection: tokens for the aggregate, its field, and the subquery column it makes', JSON.stringify(toks.map(x => q.slice(x.start, x.end) + ':' + x.type)));
+		const cut = `SELECT (span_check(r) OVER ()).`;
+		const labels = f.complete(new DocumentModel('file:///q.sql', cut), cut.length).map(i => i.label);
+		report(JSON.stringify(labels) === '["covered","overlapped"]', 'field selection: completion after ).', JSON.stringify(labels));
+	}
+
 	console.log(`${pass} of ${pass + fail} passed`);
 	process.exit(fail ? 1 : 0);
 }

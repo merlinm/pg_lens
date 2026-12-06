@@ -39,7 +39,8 @@ database connection.
 ## What it does
 
 - **Completion:** columns through aliases, CTEs, subqueries, views (resolved
-  from their queries), function results and composite types; variables and
+  from their queries), function and aggregate results, composite types and
+  `(expr).field`; variables and
   record fields; schema-qualified names; named arguments (`name => `).
 - **Semantic highlighting:** names coloured by what they resolve to
   (tables, columns, functions, PL/pgSQL variables and parameters), so a name

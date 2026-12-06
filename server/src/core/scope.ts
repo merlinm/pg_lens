@@ -336,10 +336,20 @@ export class Scope {
 					} else {
 						for (const b of bindings) out.push(...b.columns);
 					}
-				} else if (value.type === 'invocation') {
-					const ref = firstChildOfType(value, 'object_reference');
+				} else if (value.type === 'invocation' || value.type === 'window_function') {
+					const call = value.type === 'invocation' ? value : firstChildOfType(value, 'invocation');
+					const ref = call ? firstChildOfType(call, 'object_reference') : undefined;
 					const nm = identText(ref ? field(ref, 'name') : null);
 					if (nm) out.push({ name: nm, loc: this.pf.loc(value) });
+				} else if (value.type === 'field_selection') {
+					/* (expr).name is a column called name; (expr).* is all of them */
+					const nameNode = field(value, 'name');
+					const cols = this.expressionColumns(field(value, 'expression'));
+					if (nameNode?.type === 'identifier') {
+						const nm = identText(nameNode)!;
+						const src = cols?.find(c => c.name === nm);
+						out.push({ name: nm, type: src?.type, loc: src?.loc ?? this.pf.loc(nameNode) });
+					} else if (cols) out.push(...cols);
 				}
 			}
 			return out;
@@ -369,6 +379,49 @@ export class Scope {
 		}
 		const seen = new Set<string>();
 		return out.filter(b => (seen.has(b.name) ? false : (seen.add(b.name), true)));
+	}
+
+	/**
+	 * The columns of a composite-valued expression, for (expr).field: a
+	 * function or aggregate returning a row type, a cast to one, a composite
+	 * column, or another field selection.
+	 */
+	expressionColumns(e: Node | null | undefined): Column[] | undefined {
+		if (!e) return undefined;
+		switch (e.type) {
+			case 'parenthesized_expression':
+			case 'term':
+				return this.expressionColumns(e.namedChildren[0]);
+			case 'window_function':
+				return this.expressionColumns(firstChildOfType(e, 'invocation'));
+			case 'invocation': {
+				const ref = firstChildOfType(e, 'object_reference');
+				const name = identText(ref ? field(ref, 'name') : null);
+				if (!name) return undefined;
+				const f = this.catalog.functionsNamed(name, identText(ref ? field(ref, 'schema') : null))[0];
+				if (!f) return undefined;
+				const cols = functionColumns(f);
+				return cols.length ? cols : this.catalog.typeColumns(f.returns?.replace(/^setof /, ''));
+			}
+			case 'cast': {
+				const type = e.namedChildren[e.namedChildren.length - 1];
+				return type ? this.catalog.typeColumns(type.text.toLowerCase()) : undefined;
+			}
+			case 'field': {
+				const name = identText(field(e, 'name'));
+				const ref = firstChildOfType(e, 'object_reference');
+				const q = identText(ref ? field(ref, 'name') : null);
+				const bindings = this.bindingsAt(e);
+				const owner = q ? bindings.find(b => b.name === q) : bindings.find(b => b.columns.some(c => c.name === name));
+				return this.catalog.typeColumns(owner?.columns.find(c => c.name === name)?.type);
+			}
+			case 'field_selection': {
+				const name = identText(field(e, 'name'));
+				const inner = this.expressionColumns(field(e, 'expression'));
+				return this.catalog.typeColumns(inner?.find(c => c.name === name)?.type);
+			}
+		}
+		return undefined;
 	}
 
 	/** output columns of the fragment's whole statement */

@@ -141,7 +141,7 @@ export function parseFunctionHeader(doc: string, uri: string, toks: Token[]): Fu
 	i++;
 	if (identName(s[i]) === 'or' && identName(s[i + 1]) === 'replace') i += 2;
 	const kw = identName(s[i]);
-	if (kw !== 'function' && kw !== 'procedure') return undefined;
+	if (kw !== 'function' && kw !== 'procedure' && kw !== 'aggregate') return undefined;
 	i++;
 
 	let schema: string | undefined;
@@ -163,6 +163,29 @@ export function parseFunctionHeader(doc: string, uri: string, toks: Token[]): Fu
 			if (arg) args.push(arg);
 		}
 		i = close + 1;
+	}
+
+	/* CREATE AGGREGATE name (args) (SFUNC = ..., STYPE = type, FINALFUNC = f, ...) */
+	if (kw === 'aggregate') {
+		let returns: string | undefined;
+		let finalfunc: { schema?: string; name: string } | undefined;
+		if (s[i]?.text === '(') {
+			const { inner } = parenContents(s, i);
+			for (const opt of splitTopLevel(inner)) {
+				const key = identName(opt[0]);
+				if (opt[1]?.text !== '=') continue;
+				const value = opt.slice(2);
+				if (key === 'stype') returns = textOf(doc, value).toLowerCase();
+				else if (key === 'finalfunc') {
+					const names = value.filter(t => identName(t)).map(t => identName(t)!);
+					if (names.length) finalfunc = { schema: names.length > 1 ? names[0] : undefined, name: names[names.length - 1] };
+				}
+			}
+		}
+		return {
+			schema, name: identName(nameTok)!, kind: 'aggregate', args, returns, setof: false,
+			loc: { uri, start: nameTok.start, end: nameTok.end }, finalfunc,
+		};
 	}
 
 	let returns: string | undefined;

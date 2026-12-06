@@ -296,6 +296,13 @@ export class Features {
 		const bindings: Binding[] = node && p ? p.scope.bindingsAt(node) : [];
 		const items: Item[] = [];
 
+		/* (expr).<here>: the columns of what expr returns */
+		const sel = node?.parent;
+		if (!quals.length && sel?.type === 'field_selection' && p) {
+			const cols = p.scope.expressionColumns(field(sel, 'expression'));
+			if (cols) return dedupe(cols.map(c => this.columnItem(c, '(…)')));
+		}
+
 		if (quals.length) {
 			const q = quals[quals.length - 1];
 			const b = bindings.find(x => x.name === q);
@@ -411,6 +418,13 @@ export class Features {
 		let after = word.end;
 		while (/\s/.test(text[after] ?? '')) after++;
 		const isCall = text[after] === '(';
+
+		/* (expr).name */
+		const sel = node?.parent;
+		if (p && node && sel?.type === 'field_selection' && field(sel, 'name')?.id === node.id) {
+			const c = p.scope.expressionColumns(field(sel, 'expression'))?.find(x => x.name === name);
+			if (c) return { loc: c.loc, info: `field ${c.name}${c.type ? ': ' + c.type : ''}` };
+		}
 
 		if (quals.length) {
 			const q = quals[quals.length - 1];
@@ -609,6 +623,12 @@ export class Features {
 						span(field(qual, 'schema'), 'namespace');
 						span(field(qual, 'name'), 'class');
 						if (r.columns.some(c => c.name === name)) span(nameNode, 'property');
+						return;
+					}
+					case 'field_selection': {
+						const nameNode = field(n, 'name');
+						const name = identText(nameNode);
+						if (name && scope.expressionColumns(field(n, 'expression'))?.some(c => c.name === name)) span(nameNode, 'property');
 						return;
 					}
 					case 'relation':

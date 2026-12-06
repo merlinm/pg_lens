@@ -53,12 +53,14 @@ export interface Arg {
 export interface FunctionDef {
 	schema?: string;
 	name: string;
-	kind: 'function' | 'procedure';
+	kind: 'function' | 'procedure' | 'aggregate';
 	args: Arg[];
 	returns?: string;
 	setof: boolean;
 	language?: string;
 	loc: Loc;
+	/** an aggregate's FINALFUNC, whose return type is the aggregate's (resolved by the catalog) */
+	finalfunc?: { schema?: string; name: string };
 	/** body offsets in the document (inside the quotes) */
 	body?: { start: number; end: number };
 }
