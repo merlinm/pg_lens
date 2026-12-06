@@ -554,6 +554,22 @@ SELECT r.label FROM app.remote r;`;
 	}
 
 	{
+		/* a whole-row alias passed to a function, and a table as RETURNS [SETOF] */
+		const text = `CREATE TABLE app.widget_row (wid INT);
+CREATE FUNCTION app.widget_fn(r app.widget_row) RETURNS INT AS $$ SELECT 1 $$ LANGUAGE sql;
+CREATE FUNCTION app.widget_all() RETURNS SETOF app.widget_row AS $$ SELECT * FROM app.widget_row $$ LANGUAGE sql;
+CREATE FUNCTION app.widget_one() RETURNS widget_row AS $$ SELECT * FROM app.widget_row $$ LANGUAGE sql;
+SELECT app.widget_fn(w) FROM app.widget_row w;`;
+		const local = new Catalog(catalog);
+		local.update('file:///row.sql', text);
+		const toks = new Features(local).semanticTokens(new DocumentModel('file:///row.sql', text));
+		const at = (o: number) => toks.find(t => t.start === o)?.type ?? 'none';
+		const got = [at(text.indexOf('w) FROM')), at(text.indexOf('widget_row AS $$ SELECT * FROM app.widget_row $$ LANGUAGE sql;\nCREATE')), at(text.indexOf('widget_row AS $$', text.indexOf('widget_one')))];
+		report(JSON.stringify(got) === JSON.stringify(['class', 'class', 'class']),
+			'a whole-row alias as an argument, and RETURNS [SETOF] table, are coloured as relations', JSON.stringify(got));
+	}
+
+	{
 		/* FROM (SELECT ...) with no alias (PostgreSQL 16): its columns resolve bare */
 		const text = `CREATE TABLE app.widget_event (created DATE, kinds TEXT[]);
 SELECT created AS at, kind FROM (SELECT created, unnest(kinds) kind FROM app.widget_event);`;

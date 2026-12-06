@@ -625,6 +625,8 @@ export class Features {
 						if (!qual) {
 							/* a variable of the same name was coloured already */
 							if (bindings.some(b => b.columns.some(c => c.name === name))) span(nameNode, 'property', {}, false);
+							/* a relation's whole row, by its alias or name: f(p, t) (a column of that name would win) */
+							else if (bindings.some(b => b.name === name)) span(nameNode, 'class', {}, false);
 							return;
 						}
 						const qs = identText(field(qual, 'schema'));
@@ -718,7 +720,10 @@ export class Features {
 				if (t.kind !== 'word' && t.kind !== 'qident') continue;
 				if (toks[k - 1]?.text === '.') continue;
 				const prev = toks[k - 1] ? out.get(toks[k - 1].start) : undefined;
-				const afterDecl = !!prev?.declaration && (prev.type === 'variable' || prev.type === 'parameter' || prev.type === 'property');
+				const pw = identName(toks[k - 1]), ppw = identName(toks[k - 2]);
+				/* a row type: right after a declared name, or RETURNS [SETOF] */
+				const afterDecl = (!!prev?.declaration && (prev.type === 'variable' || prev.type === 'parameter' || prev.type === 'property'))
+					|| pw === 'returns' || (pw === 'setof' && ppw === 'returns');
 				const name = identName(t)!;
 				const next = toks[k + 1];
 				if (next?.text === '.' && toks[k + 2] && (toks[k + 2].kind === 'word' || toks[k + 2].kind === 'qident')) {
