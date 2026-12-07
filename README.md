@@ -171,12 +171,11 @@ each, for example `indexed orders (12 files), billing (30 files)`.
 
 ```bash
 npm run compile
-node server/out/test/core.test.js
-node server/out/test/providers.test.js
-node server/out/test/workspace.test.js
-node server/out/test/format.test.js
-node server/out/test/outline.test.js
+npm test
 ```
+
+`npm test` runs each area's tests in turn (core, providers, workspace,
+format, outline); run one with `node server/out/test/<area>.test.js`.
 
 The demo above is recorded from the real server: `docs/demo/record.js`
 types into `docs/demo/workspace/` over LSP and saves what completion

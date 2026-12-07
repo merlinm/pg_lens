@@ -1,97 +1,29 @@
-# ughh
-
-.vsix
+# build output (client/out/extension.js stays tracked: the extension's entry point)
 /server/out
-test.json
+*.tsbuildinfo
+*.vsix
+*.tgz
 
-# Dependency directories
-
-node\_modules/
-jspm\_packages/
-
-# Optional npm cache directory
-
+# dependencies and caches
+node_modules/
 .npm
-
-# Optional eslint cache
-
 .eslintcache
+coverage/
 
-# Optional REPL history
-
-.node\_repl\_history
-
-# Output of 'npm pack'
-
-\*.tgz
-
-# Yarn Integrity file
-
-.yarn-integrity
-
-# dotenv environment variables file
-
+# environment files
 .env
 .env.local
-.env.\*.local
+.env.*.local
 
-# Next.js build output
-
-.next/
-Build/
-
-# Nuxt.js build / generate output
-
-.nuxt/
-dist/
-
-# Gatsby files
-
-.cache/
-public/
-
-# vuepress build output
-
-.vuepress/dist/
-
-# Serverless directories
-
-.serverless/
-
-# TypeScript cache
-
-\*.tsbuildinfo
-
-# Testing
-
-coverage/
-jest/cache/
-
-# Logs
-
-logs
+# logs
 *.log
-npm-debug.log*
-yarn-debug.log\*
-yarn-error.log\*
-pnpm-debug.log\*
 
-# Mac system files
-
-.DS\_Store
-
-# Visual Studio Code settings
-
+# editor and system files
 .vscode/
-
-# IDE files
-
 .idea/
-\*.suo
-*.ntvs\_*
-\*.njsproj
-\*.sln
+.DS_Store
 
-# local scratch SQL (may hold private code)
+# local scratch (may hold private code)
 server/src/parse/big.sql
 server/src/parse/small.sql
+test.json
