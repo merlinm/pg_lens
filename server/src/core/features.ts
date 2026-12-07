@@ -464,6 +464,15 @@ export class Features {
 			return undefined;
 		}
 
+		/* CREATE INDEX ... ON t (a, lower(b)) WHERE c: a column of t */
+		const index = node?.parent?.type === 'field' ? ancestors(node).find(a => a.type === 'create_index') : undefined;
+		if (index) {
+			const on = firstChildOfType(index, 'object_reference');
+			const r = on ? this.catalog.relation(identText(field(on, 'name')) ?? '', identText(field(on, 'schema'))) : undefined;
+			const c = r?.columns.find(x => x.name === name);
+			if (r && c) return { loc: c.loc, info: `column ${r.name}.${c.name}${c.type ? ': ' + c.type : ''}` };
+		}
+
 		/* (expr).name */
 		const sel = node?.parent;
 		if (p && node && sel?.type === 'field_selection' && field(sel, 'name')?.id === node.id) {

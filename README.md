@@ -53,6 +53,16 @@ database connection.
 - **Signature help** for function and procedure calls, with overloads.
 - **Go to definition and hover.** A column goes to where it's defined; an
   alias goes to what it names, and from there to its `CREATE`.
+- **Find references**, across the project's files, by resolving each use the
+  way go to definition does: two tables' `id` columns, or a column and a
+  PL/pgSQL variable of the same name, are kept apart, and comments and
+  strings don't count.
+- **Outline and workspace symbols:** tables, views and types with their
+  columns, and functions and procedures, with the temp tables a function
+  creates under it; workspace symbols search every definition in the
+  project by name.
+- **Folding** of statements, parenthesized lists, PL/pgSQL blocks (`BEGIN`,
+  `IF`, `LOOP`, `CASE`) and comments.
 - **Diagnostics:**
   - syntax errors, from PostgreSQL's parser;
   - relations not defined anywhere in the workspace, as hints;
@@ -165,6 +175,7 @@ node server/out/test/core.test.js
 node server/out/test/providers.test.js
 node server/out/test/workspace.test.js
 node server/out/test/format.test.js
+node server/out/test/outline.test.js
 ```
 
 The demo above is recorded from the real server: `docs/demo/record.js`

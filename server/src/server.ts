@@ -31,6 +31,11 @@ import {
 	TextEdit,
 	DocumentFormattingParams,
 	DocumentRangeFormattingParams,
+	DocumentSymbol,
+	SymbolKind,
+	SymbolInformation,
+	FoldingRange,
+	FoldingRangeKind,
 } from 'vscode-languageserver/node';
 import { TextDocument } from 'vscode-languageserver-textdocument';
 import { fileURLToPath, pathToFileURL } from 'url';
@@ -44,6 +49,8 @@ import { Loc } from './core/model';
 import { syntaxReady } from './core/syntax';
 import { FormatOptions, format, formatOptions, lineHunks } from './core/format';
 import { FileSystem, Workspace, WorkspaceConfig } from './core/workspace';
+import { documentSymbols, foldingRanges, OutlineKind, OutlineSymbol } from './core/outline';
+import { findReferences, ReferenceFile } from './core/references';
 
 const connection = createConnection(ProposedFeatures.all);
 const documents = new TextDocuments(TextDocument);
@@ -166,6 +173,10 @@ connection.onInitialize(async (params: InitializeParams) => {
 			semanticTokensProvider: { legend, full: true },
 			documentFormattingProvider: true,
 			documentRangeFormattingProvider: true,
+			documentSymbolProvider: true,
+			workspaceSymbolProvider: true,
+			foldingRangeProvider: true,
+			referencesProvider: true,
 		},
 	};
 	return result;
@@ -283,6 +294,20 @@ function toLocation(loc: Loc): Location | undefined {
 	}
 	const d = TextDocument.create(loc.uri, 'sql', 0, text);
 	return Location.create(loc.uri, { start: d.positionAt(loc.start), end: d.positionAt(loc.end) });
+}
+
+/** toLocation for many locations at once: each file is read once */
+function locator(): (loc: Loc) => Location | undefined {
+	const docs = new Map<string, TextDocument | undefined>();
+	return loc => {
+		if (loc.uri.startsWith('builtin:')) return undefined;
+		if (!docs.has(loc.uri)) {
+			const text = textOf(loc.uri);
+			docs.set(loc.uri, text === undefined ? undefined : TextDocument.create(loc.uri, 'sql', 0, text));
+		}
+		const d = docs.get(loc.uri);
+		return d ? Location.create(loc.uri, { start: d.positionAt(loc.start), end: d.positionAt(loc.end) }) : undefined;
+	};
 }
 
 connection.onDefinition(params => {
@@ -426,6 +451,128 @@ connection.onDocumentFormatting((params: DocumentFormattingParams): TextEdit[] =
 connection.onDocumentRangeFormatting((params: DocumentRangeFormattingParams): TextEdit[] => {
 	const doc = documents.get(params.textDocument.uri);
 	return doc ? formatEdits(doc, { start: params.range.start.line, end: params.range.end.line }) : [];
+});
+
+/* --- outline, folding, workspace symbols, references --------------------- */
+
+const SYMBOL_KIND: Record<OutlineKind, SymbolKind> = {
+	table: SymbolKind.Class,
+	view: SymbolKind.Interface,
+	type: SymbolKind.Struct,
+	enum: SymbolKind.Enum,
+	function: SymbolKind.Function,
+	procedure: SymbolKind.Method,
+	aggregate: SymbolKind.Function,
+	column: SymbolKind.Field,
+};
+
+connection.onDocumentSymbol((params): DocumentSymbol[] => {
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return [];
+	try {
+		const convert = (s: OutlineSymbol): DocumentSymbol => ({
+			name: s.name,
+			detail: s.detail,
+			kind: SYMBOL_KIND[s.kind],
+			range: { start: doc.positionAt(s.start), end: doc.positionAt(s.end) },
+			selectionRange: { start: doc.positionAt(s.nameStart), end: doc.positionAt(s.nameEnd) },
+			children: s.children.map(convert),
+		});
+		return documentSymbols(doc.uri, doc.getText()).map(convert);
+	} catch (e) {
+		log(`document symbols: ${(e as Error).stack}`);
+		return [];
+	}
+});
+
+connection.onFoldingRanges((params): FoldingRange[] => {
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return [];
+	try {
+		const out: FoldingRange[] = [];
+		const seen = new Set<string>();
+		for (const f of foldingRanges(doc.getText())) {
+			const startLine = doc.positionAt(f.start).line;
+			let endLine = doc.positionAt(f.end).line;
+			/* a block's closing line (END, a lone `)`) stays visible */
+			if (!f.kind) {
+				const last = doc.getText({ start: { line: endLine, character: 0 }, end: doc.positionAt(f.end) }).trim();
+				if (/^(\)|end\b)/i.test(last)) endLine--;
+			}
+			/* a statement that is all one parenthesized list folds the same lines twice: once is enough */
+			const k = `${startLine}:${endLine}`;
+			if (endLine > startLine && !seen.has(k)) {
+				seen.add(k);
+				out.push({ startLine, endLine, ...(f.kind ? { kind: FoldingRangeKind.Comment } : {}) });
+			}
+		}
+		return out;
+	} catch (e) {
+		log(`folding ranges: ${(e as Error).stack}`);
+		return [];
+	}
+});
+
+/* every definition in the workspace whose name contains the query, any case */
+connection.onWorkspaceSymbol((params): SymbolInformation[] => {
+	try {
+		const query = params.query.toLowerCase();
+		const toLoc = locator();
+		const out: SymbolInformation[] = [];
+		const seen = new Set<string>();
+		const put = (name: string, kind: SymbolKind, loc: Loc | undefined, container?: string) => {
+			if (!loc || out.length >= 500) return;
+			const k = `${loc.uri}#${loc.start}`;
+			if (seen.has(k) || !name.toLowerCase().includes(query)) return;
+			seen.add(k);
+			const l = toLoc(loc);
+			if (l) out.push({ name, kind, location: l, ...(container ? { containerName: container } : {}) });
+		};
+		for (const p of workspace.projects) {
+			for (const r of p.catalog.allRelations()) {
+				if (r.providers || r.importedFrom) continue;
+				const kind: OutlineKind = r.kind === 'view' ? 'view' : r.kind === 'type' ? (r.typeKind === 'enum' ? 'enum' : 'type') : 'table';
+				put(r.name, SYMBOL_KIND[kind], r.loc, r.schema);
+			}
+			for (const f of p.catalog.allFunctions()) put(f.name, SYMBOL_KIND[f.kind], f.loc, f.schema);
+		}
+		return out;
+	} catch (e) {
+		log(`workspace symbols: ${(e as Error).stack}`);
+		return [];
+	}
+});
+
+function textOf(uri: string): string | undefined {
+	const open = documents.get(uri);
+	if (open) return open.getText();
+	try { return fs.readFileSync(fileURLToPath(uri), 'utf8'); } catch { return undefined; }
+}
+
+connection.onReferences((params): Location[] => {
+	const doc = documents.get(params.textDocument.uri);
+	if (!doc) return [];
+	try {
+		const at: ReferenceFile = { uri: doc.uri, text: doc.getText(), features: featuresOf(doc), model: modelFor(doc) };
+		/* the files of the document's projects (or, for scratch work, of the project it sits over) */
+		const own = workspace.projectsOf(doc.uri);
+		const projects = own.length ? own : [workspace.nearestProject(doc.uri)].filter(p => !!p);
+		const uris = new Set<string>([doc.uri]);
+		for (const p of projects) for (const u of p!.catalog.uris()) uris.add(u);
+		const files: ReferenceFile[] = [];
+		for (const uri of uris) {
+			if (uri === doc.uri) { files.push(at); continue; }
+			const text = textOf(uri);
+			if (text === undefined) continue;
+			const open = documents.get(uri);
+			files.push({ uri, text, features: workspace.featuresFor(uri, text).features, model: open ? modelFor(open) : undefined });
+		}
+		return findReferences(at, doc.offsetAt(params.position), files, params.context.includeDeclaration)
+			.map(locator()).filter((l): l is Location => !!l);
+	} catch (e) {
+		log(`references: ${(e as Error).stack}`);
+		return [];
+	}
 });
 
 documents.listen(connection);
